@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MV Clansman · Oban to Barra</title>
+<meta name="claude:search" content="A 3D ferry simulator: take a 99 m car ferry out of a Scottish west-coast harbour on her charted routes, a short crossing or a five-hour run out to the islands, with twin engines, pitch propellers, rudders and bow thrusters, a track-following autopilot, a moving chart, and seas from calm to a Force 12 storm with breaking crests, foam streaks and bow spray. Car alarms go off on the vehicle deck in heavy weather. Real coastline and seabed streamed in tiles.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#0a1115;--ink:#dbe6eb;--dim:#8ea3ad;--amber:#f2b33d;--amber-ink:#1a1204;--red:#d8423c;--glass:rgba(10,17,21,.78);--line:rgba(219,230,235,.14);--line-hi:rgba(219,230,235,.3);
+  --f-display:"Barlow Condensed","Arial Narrow",Arial,sans-serif;--f-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--f-display);font-size:15px;overflow:hidden;-webkit-font-smoothing:antialiased}
+#gl{position:fixed;inset:0;width:100vw;height:100vh;display:block;touch-action:none}
+.panel{position:absolute;background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:8px 10px;box-sizing:border-box}
+button{font:600 13px var(--f-display);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:#15232b;border:1px solid var(--line-hi);border-radius:4px;padding:6px 9px;cursor:pointer}
+button.on{background:var(--amber);color:var(--amber-ink);border-color:var(--amber)}
+button.go{background:var(--amber);color:var(--amber-ink);border-color:var(--amber);font-size:18px;padding:9px 22px}
+select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--line-hi);border-radius:3px;padding:2px 4px}
+#nav{left:max(12px,env(safe-area-inset-left));top:12px;display:grid;grid-template-columns:repeat(4,auto);gap:4px 22px;padding:8px 14px}
+#nav i{display:block;font-style:normal;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+#nav b{font:500 19px var(--f-mono)}
+#tools{left:max(12px,env(safe-area-inset-left));top:82px;display:flex;flex-wrap:wrap;gap:6px;background:none;border:0;padding:0}
+#seaPanel{right:max(12px,env(safe-area-inset-right));top:12px;width:min(330px,calc(100vw - 24px));display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:14px}
+#seaPanel h3{grid-column:1/-1;margin:0;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--amber)}
+#sNote{grid-column:1/-1;color:var(--dim);font-size:13px;line-height:1.3}
+#ctl{left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));width:min(720px,calc(100vw - 24px));display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px 10px;align-items:center;font-size:13px}
+#ctl label{color:var(--dim);letter-spacing:.1em;text-transform:uppercase;font-size:11px}
+#ctl input[type=range]{width:100%;accent-color:var(--amber)}
+#ctl .row{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#log{position:absolute;left:max(12px,env(safe-area-inset-left));top:124px;width:min(420px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;pointer-events:none}
+.msg{background:var(--glass);border-left:3px solid #3fb3c9;padding:5px 9px;border-radius:3px;font-size:14px;transition:opacity 1s}
+.msg.warn{border-left-color:#ffb431}.msg.gone{opacity:0;transition:opacity 1.5s}
+#hTrial{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:150px;font:13px var(--f-mono);color:var(--dim);text-align:right;max-width:60vw}
+#chart{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:150px;width:240px;height:240px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+#menu{position:absolute;inset:0;background:rgba(6,11,14,.72);display:flex;align-items:center;justify-content:center;z-index:5}
+#menu[hidden],#seaPanel[hidden]{display:none}
+#menu .card{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#0d171c;border:1px solid var(--line);border-radius:8px;padding:22px 26px;box-sizing:border-box}
+.shipSwitch{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line-hi);border-radius:7px;overflow:hidden;margin:0 0 16px}
+.shipSwitch>*{display:flex;flex-direction:column;gap:2px;padding:10px 14px;text-decoration:none;line-height:1.2}
+.shipSwitch b{font-size:17px;letter-spacing:.02em;white-space:nowrap}
+@media (max-width:480px){.shipSwitch>*{padding:9px 10px}.shipSwitch b{font-size:15px}.shipSwitch small{font-size:11.5px}}
+.shipSwitch small{font-size:12.5px;opacity:.8}
+.shipSwitch .on{background:var(--amber);color:var(--amber-ink)}
+.shipSwitch a{color:var(--ink);background:rgba(95,201,218,.08)}
+.shipSwitch a b::after{content:' →';color:var(--amber)}
+.shipSwitch a:hover,.shipSwitch a:focus-visible{background:rgba(95,201,218,.2);outline:none}
+#menu h1{margin:0 0 4px;font-size:34px;letter-spacing:.04em}
+#menu h2{margin:0 0 14px;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--amber)}
+#menu p{font-size:16px;line-height:1.4;margin:0 0 10px}
+#menu .starts{display:flex;flex-direction:column;gap:4px;font-size:16px;margin:6px 0 4px}#menu .starts input{accent-color:var(--amber)}
+#menu .keys{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:15px;margin:10px 0 16px}
+kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);border-radius:3px;padding:1px 5px}
+.fine{font-size:13px!important;color:var(--dim)}
+@media (max-width:760px){#chart{width:150px;height:150px;bottom:226px}#nav{gap:2px 12px;padding:6px 10px}#nav i{font-size:10px;letter-spacing:.08em}#nav b{font-size:15px}#tools{top:66px}#tools button{padding:5px 7px;font-size:12px}#log{top:132px}#seaPanel{top:132px;z-index:2}#hTrial{display:none}}
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="MV Clansman at sea"></canvas>
+<div class="panel" id="nav">
+  <div><i>Hdg</i><b id="hHdg">000°</b></div><div><i>Speed kn</i><b id="hSog">0.0</b></div><div id="cTrk"><i id="hTrkL">To go</i><b id="hTrk">-</b></div><div><i>Wind kn · sea</i><b id="hWind">-</b></div>
+</div>
+<div class="panel" id="tools"><button id="bMenu">Menu</button><button id="bView">View: Chase</button><button id="bWarp">Time ×1</button><button id="bSound">Sound on</button><button id="bPanel">Sea &amp; weather</button></div>
+<div id="log"></div>
+<div id="hTrial"></div>
+<canvas id="chart" width="240" height="240" aria-label="Chart: click to change the scale" title="Click to change the scale"></canvas>
+<div class="panel" id="seaPanel">
+  <h3>Sea &amp; weather</h3>
+  <span>Wind</span><span><select id="sBft" aria-label="Beaufort force"></select> from <select id="sWdir" aria-label="Wind direction"></select></span>
+  <span>Swell</span><span><select id="sSwH" aria-label="Swell height"></select> <select id="sSwT" aria-label="Swell period"></select> from <select id="sSwDir" aria-label="Swell direction"></select></span>
+  <span>Light</span><span><select id="sLight" aria-label="Light"><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select></span>
+  <div id="sNote"></div>
+</div>
+<div class="panel" id="ctl">
+  <label for="cPort">Port pitch</label><input type="range" id="cPort" min="-100" max="100" value="0">
+  <label for="cStbd">Stbd pitch</label><input type="range" id="cStbd" min="-100" max="100" value="0">
+  <label for="cRud">Helm</label><input type="range" id="cRud" min="-35" max="35" value="0" style="grid-column:2/5">
+  <div class="row"><label style="align-self:center"><input type="checkbox" id="cLink" checked> Levers together</label><button id="bStop">Zero pitch</button><button id="bMid">Midships</button><button id="bBtP">◀ Thruster</button><button id="bBtS">Thruster ▶</button><button id="bAP">Autopilot</button><button id="bHorn">Horn</button><button id="bBow">Bow: shut</button><button id="bStern">Stern: shut</button><button id="bLines">Lines</button></div>
+</div>
+<div id="menu"><div class="card">
+  <nav class="shipSwitch" aria-label="Choose the ship"><a href="../index.html"><b>MV Loch Ranza</b><small>Sound of Gigha, and the RIB</small></a><span class="on" aria-current="page"><b>MV Clansman</b><small>Oban to Craignure and Barra</small></span></nav>
+  <h2>Caledonian MacBrayne · Oban</h2>
+  <h1>MV Clansman: Oban to Craignure and Barra</h1>
+  <p>99 m, two MaK diesels on controllable-pitch propellers, two rudders and two bow thrusters, 638 passengers and 90 cars below. Out of Oban Bay by the north entrance, past Lismore's light and Lady's Rock, across the mouth of the Sound of Mull to Craignure; or on up the Sound, out between Ardnamurchan and Coll, and across the Sea of the Hebrides to Castlebay on Barra, 76 nm and nearly five hours.</p>
+  <p>The coast, the hills, the seabed, the buildings, the piers, the buoys and their lights are the real ones, from OpenStreetMap, Copernicus and EMODnet. Set the wind by Beaufort force and the swell under <b>Sea &amp; weather</b>: the Atlantic swell is stopped by the land, and the wind sea grows with the open water to windward.</p>
+  <div class="starts"><label><input type="radio" name="start" value="underway" checked> Off Oban, on the track for Craignure</label><label><input type="radio" name="start" value="castlebay"> Off Oban, on the track for Castlebay, Barra (76 nm)</label><label><input type="radio" name="start" value="barra"> The last 4 nm into Castlebay</label><label><input type="radio" name="start" value="berth"> Stopped in Oban Bay</label><label><input type="radio" name="start" value="obanEmpty"> Alongside at Oban, empty: load for Castlebay</label><label><input type="radio" name="start" value="castlebayEmpty"> Alongside at Castlebay, empty: load for Oban</label><label><input type="radio" name="start" value="alongside"> Alongside at Castlebay: cars off, cars on</label><label><input type="radio" name="start" value="trials"> Open water in the Firth of Lorn (trials)</label></div>
+  <div class="keys">
+    <kbd>W / S</kbd><span>Both pitch levers ahead / astern (the sliders split them)</span>
+    <kbd>A / D</kbd><span>Helm to port / starboard; with the autopilot on, its course</span>
+    <kbd>C</kbd><span>Midships</span>
+    <kbd>P</kbd><span>Autopilot on or off: on, it follows the track; A/D take it off the track to steer a course</span>
+    <kbd>Z / X</kbd><span>Bow thrusters to port / starboard (hold)</span>
+    <kbd>Space</kbd><span>Zero pitch</span>
+    <kbd>B / N</kbd><span>Bow doors (visor up, then ramp down) / stern door: open or shut, with her all but stopped</span>
+    <kbd>Pinch / + −</kbd><span>Zoom the chase and top views (the mouse wheel too)</span>
+    <kbd>P at a berth</kbd><span>The pilot shuts her door, takes her off the berth and hands her to the autopilot for the other port; coming in on the track, he takes her in and opens her door</span>
+    <kbd>L</kbd><span>Lines: stopped end-on to the linkspan at Oban or Castlebay, make her fast (the crew heave her in); let go to sail. With her door down there, the cars drive off and the queue drives on</span>
+    <kbd>V · T · H · M</kbd><span>View · time · horn · sound</span>
+    <kbd>Pad</kbd><span>R2 / L2 the levers, left stick the helm, L1 / R1 the thrusters, ✕ autopilot, △ view, □ horn</span>
+  </div>
+  <button id="bGo" class="go">Start</button>
+  <p class="fine" style="margin-top:14px">Her particulars are CMAL's and CalMac's: 99.0 × 15.8 m, 3.22 m draught, 5,499 gt, 2 × MaK 8M32 (10,299 hp), 2 × CP propellers, 2 × Ulstein 90TV bow thrusters of 7 t, 16.5 kn. Her displacement, rudders, deck heights and lines are not published and are worked out or drawn to her general arrangement as a CalMac major unit; her handling is from published hull regressions, tuned to usual figures for a ferry of her size. Coast and land cover © OpenStreetMap contributors (ODbL); heights © DLR/Airbus, Copernicus DEM GLO-30; depths EMODnet Bathymetry DTM 2020. Not for navigation.</p>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/sea.js"></script>
+<script src="js/clansman.js"></script>
+<script src="js/dynamics.js"></script>
+<script src="js/alarms.js"></script>
+<script src="js/world.js"></script>
+<script src="js/features.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/spray.js"></script>
+<script src="js/port.js"></script>
+<script src="js/castle.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+// Car alarms on the car deck, as on the Loch Ranza: a shock sensor in most, a tilt sensor in about half, each as touchy
+// as its own. A shock sensor feels a knock, not the slow rise and fall of a seaway however big (that is the tilt
+// sensor's business); set a minute after she sails (the drivers having locked up and gone up to the lounges), noting how the
+// car lay then. A slam, a heavy roll or a hard knock alongside sets the touchy ones off: 25 seconds of noise, the
+// indicators flashing, three times at most before the owner is called down to switch it off.
+'use strict';
+const ALARM_SOUNDS = ['sweep', 'whoop', 'two-tone', 'horn'];
+const AL = { armAt: 0, jolts: [], ringing: 0, total: 0, told: -99 }, AL_MAX = 3;
+function alarmsInit(seed = 5) {
+  const rnd = mulberry(seed);
+  // Most alarms shrug off a seaway: a tilt sensor that wants a wheel off or a jack under her (10 to 18 degrees), a shock
+  // sensor that wants a hard knock. About one car in ten has a touchy one (an old unit, or set to its most sensitive),
+  // and those are the ones heard on a rough crossing; the rest wake only to a heavy slam, a bad landing or the ground.
+  for (const c of CARS) { const touchy = rnd() < 0.1; if (c.alarm && c.alarm.snd) alarmStop(c.alarm);
+    c.alarm = { has: !c.big && !c.gone && rnd() < 0.85, touchy, tilt: rnd() < (touchy ? 0.7 : 0.4), tiltLim: (touchy ? 3 + rnd() * 3 : 10 + rnd() * 8) * DEG, shock: touchy ? 0.9 + rnd() * 0.7 : 3.4 + rnd() * 2,
+      kind: Math.floor(rnd() * ALARM_SOUNDS.length), armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null, chirpT: -99 }; }
+  AL.armAt = SH.t + 45;
+}
+function alarmJolt(g) { if (g > 0.25) AL.jolts.push(g); }
+function alarmsUpdate(dt, deck, listen) {
+  const t = SH.t, jolts = AL.jolts; AL.jolts = []; let ringing = 0, changed = false, live = AL.ringing;
+  for (const c of CARS) {
+    const L = c.alarm; if (!L || !L.has || c.gone || c.moving) { if (L && L.snd) alarmStop(L); if (L && L.lit) { L.lit = false; deck.ind.setColorAt(c.i, _alc.setHex(0x6b4a1c)); deck.ga[c.i] = 0; changed = true; } continue; }   // gone ashore, or her driver at the wheel
+    if (!L.armT) L.armT = AL.armAt + Math.random() * 40;
+    if (t < L.armT) continue;
+    if (!L.ref) { L.ref = [SH.theta, SH.phi]; L.blipT = t + 0.35; }
+    const xb = -c.z;   // forward of amidships: a slam is felt most at the bow
+    let shock = 0;
+    for (const g of jolts) shock = Math.max(shock, g * clamp(0.5 + 0.5 * (xb + 45) / 90, 0.35, 1) * (0.8 + 0.4 * Math.random()));
+    const tilt = Math.max(Math.abs(SH.theta - L.ref[0]), Math.abs(SH.phi - L.ref[1]));
+    const on0 = t < L.until;
+    if (!on0 && L.n < 3 && t > L.rest) {
+      const why = shock > L.shock ? 'shock' : L.tilt && tilt > L.tiltLim ? 'tilt' : null;
+      // heard, not reported: no message on the screen; and never more than a few at once (the crew go down to the rest)
+      if (why && live < AL_MAX + (why === 'shock' && shock > 3.5 ? 1 : 0)) { L.until = t + 25; L.n++; AL.total++; live++; }   // a really hard knock wakes a few more
+      else if (why) L.rest = t + 20 + Math.random() * 40;
+      else if (shock > L.shock * 0.55 && t - L.chirpT > 4) { L.chirpT = t; alarmChirp(c, listen); }
+    }
+    if (on0 && t >= L.until - dt) { L.rest = t + 5; L.ref = [SH.theta, SH.phi]; }
+    const on = t < L.until, lit = on ? Math.floor(t * 2.6) % 2 === 0 : (L.blipT && t < L.blipT && Math.floor((L.blipT - t) * 12) % 2 === 0);
+    if (lit !== L.lit) { L.lit = lit; deck.ind.setColorAt(c.i, _alc.setHex(lit ? 0xffb431 : 0x6b4a1c)); deck.ga[c.i] = lit ? 1 : 0; changed = true; }
+    if (on) { ringing++; if (!L.snd) alarmStart(L); } else if (L.snd) alarmStop(L);
+    if (L.snd) alarmPlace(c, L, listen);
+  }
+  if (changed) { deck.ind.instanceColor.needsUpdate = true; deck.glow.geometry.attributes.aA.needsUpdate = true; }
+  AL.ringing = ringing;
+}
+const _alc = new THREE.Color(), _alv = new THREE.Vector3();
+// how loud a car is: on the car deck by its distance; from the bridge or outside, through steel, faintly. Many going at
+// once are a din, not many times as loud: each is turned down by the square root of how many are going
+function alarmLevel(c, listen) {
+  if (!AU.ctx || !AU.on) return 0;
+  _alv.set(c.x, c.y + 0.8, c.z); SHIP.motion.localToWorld(_alv); const d = _alv.distanceTo(camera.position), n = Math.sqrt(Math.max(1, AL.ringing));
+  return (listen === 'carDeck' ? 0.08 / (1 + Math.max(0, d - 4) / 14) : 0.004 / (1 + d / 60)) / n;
+}
+function alarmVoice(kind) {
+  const ctx = AU.ctx, o = ctx.createOscillator(), lfo = ctx.createOscillator(), dep = ctx.createGain(), gate = ctx.createGain(), out = ctx.createGain(), lp = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+  lp.type = 'lowpass'; lp.frequency.value = 6000; out.gain.value = 0; const extra = [];
+  if (kind === 'sweep') { o.type = 'square'; o.frequency.value = 1050; lfo.type = 'triangle'; lfo.frequency.value = 0.9; dep.gain.value = 450; gate.gain.value = 1; }
+  else if (kind === 'whoop') { o.type = 'sawtooth'; o.frequency.value = 1000; lfo.type = 'sawtooth'; lfo.frequency.value = 1.6; dep.gain.value = 500; gate.gain.value = 1; }
+  else if (kind === 'two-tone') { o.type = 'square'; o.frequency.value = 1100; lfo.type = 'square'; lfo.frequency.value = 2.2; dep.gain.value = 170; gate.gain.value = 1; }
+  else { o.type = 'sawtooth'; o.frequency.value = 405; const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 505; o2.connect(gate); o2.start(); extra.push(o2);
+    lfo.type = 'square'; lfo.frequency.value = 1.4; dep.gain.value = 0; gate.gain.value = 0.5; const g2 = ctx.createGain(); g2.gain.value = 0.5; lfo.connect(g2); g2.connect(gate.gain); extra.push(g2); lp.frequency.value = 2400; }
+  lfo.connect(dep); dep.connect(o.frequency); o.connect(gate); gate.connect(lp); lp.connect(out);
+  // the car deck's echo: the same signal again a little later and lower, the steel box ringing
+  const dl = ctx.createDelay(0.5), dg = ctx.createGain(); dl.delayTime.value = 0.09; dg.gain.value = 0.35; lp.connect(dl); dl.connect(dg); dg.connect(out);
+  if (pan) { out.connect(pan); pan.connect(AU.master); } else out.connect(AU.master);
+  o.start(); lfo.start(); return { o, lfo, out, lp, pan, extra };
+}
+function alarmStart(L) { if (!AU.ctx) return; try { L.snd = alarmVoice(ALARM_SOUNDS[L.kind]); } catch (e) { L.snd = null; } }
+function alarmStop(L) { const v = L.snd; L.snd = null; if (!v) return; v.out.gain.setTargetAtTime(0, AU.ctx.currentTime, 0.05);
+  setTimeout(() => { try { v.o.stop(); v.lfo.stop(); v.extra.forEach(x => x.stop && x.stop()); v.out.disconnect(); } catch (e) { } }, 400); }
+function alarmChirp(c, listen) {
+  const k = alarmLevel(c, listen) * 0.5; if (!(k > 0.001)) return;
+  const ctx = AU.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 2300; g.gain.value = 0;
+  for (const t0 of [0.01, 0.17]) { g.gain.setValueAtTime(k, t + t0); g.gain.setValueAtTime(0, t + t0 + 0.07); }
+  o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + 0.35);
+}
+function alarmPlace(c, L, listen) {
+  const v = L.snd, t = AU.ctx.currentTime; v.out.gain.setTargetAtTime(alarmLevel(c, listen), t, 0.1);
+  v.lp.frequency.setTargetAtTime(listen === 'carDeck' ? (ALARM_SOUNDS[L.kind] === 'horn' ? 2400 : 6000) : 700, t, 0.1);
+  if (v.pan) { _alv.set(c.x, c.y + 0.8, c.z); SHIP.motion.localToWorld(_alv); _alv.project(camera); v.pan.pan.setTargetAtTime(clamp(_alv.x, -0.9, 0.9), t, 0.1); }
+}
