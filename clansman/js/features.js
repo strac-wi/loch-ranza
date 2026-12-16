@@ -54,7 +54,7 @@ async function tileFeatures(rec) {
   // roads: ribbons laid on the ground
   { const p = [], idx = []; let v = 0;
     for (const [w, pts] of F.r) {
-      const n = pts.length / 2; if (n < 2) continue; const S = [];
+      const n = pts.length / 2; if (n < 2) continue; if (inDetail(rec.x0 + pts[0], rec.y0 + pts[1])) continue; const S = [];   // (inside a painted terminal, the road is in its ground: ground.js)
       for (let k = 0; k < n - 1; k++) { const ax = pts[k * 2], ay = pts[k * 2 + 1], bx = pts[k * 2 + 2], by = pts[k * 2 + 3], l = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.ceil(l / 8)); for (let s = 0; s < m; s++) S.push([ax + (bx - ax) * s / m, ay + (by - ay) * s / m]); }
       S.push([pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]]);
       for (let k = 0; k < S.length; k++) { const a = S[Math.max(0, k - 1)], b = S[Math.min(S.length - 1, k + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2;

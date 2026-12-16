@@ -298,7 +298,16 @@ function buildWheelhouse(motion) {
       sweep.position.x = -(PW / 2 - 0.12); sweep.rotation.z = -Math.PI / 2; wipers.push(sweep);   // parked: lying along the foot of the pane from its corner
     }
   }
-  for (const s of [-1, 1]) for (let z = -21; z >= -27; z -= 2) glass(1.75, 1.6, s * (C.W7 - 0.04), yc, z, s * Math.PI / 2, false);
+  // the side windows: four panes a side, mullioned as the front, between a corner post (closing the angle from the last
+  // front pane) and the post by the after bulkhead; frames along their head and sill
+  { const za = zf + 1.62, zb = zf + 8.42, nP = 4, pw = (zb - za) / nP, xs = hw + 0.02;
+    for (const s of [-1, 1]) {
+      for (let i = 0; i <= nP; i++) ins(0.12, 1.72, i === 0 || i === nP ? 0.3 : 0.11, 0x1d2225, s * xs, y0 + 1.775, za + i * pw);
+      for (let i = 0; i < nP; i++) glass(pw - 0.02, PH, s * (xs + 0.05), yc, za + (i + 0.5) * pw, s * Math.PI / 2);
+      ins(0.14, 0.3, zb - za + 0.3, 0x1d2225, s * xs, y0 + 2.67, (za + zb) / 2); ins(0.14, 0.12, zb - za + 0.3, 0x23292c, s * xs, y0 + 0.95, (za + zb) / 2);
+      const x1 = s * 6.58, z1 = fz(6.58) + 0.1, x2 = s * xs, z2 = za, L = Math.hypot(x2 - x1, z2 - z1), post = ins(L + 0.12, 1.9, 0.12, 0x1d2225, (x1 + x2) / 2, y0 + 1.8, (z1 + z2) / 2);
+      post.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+    } }
   return { group: g, wheel, dropM, wipers, arc: ARC };
 }
 // ---- her lights: masthead lights on the radar mast and the funnel's mast, sidelights at the bridge wings, the sternlight; shown from dusk

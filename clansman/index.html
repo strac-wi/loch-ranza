@@ -33,6 +33,7 @@ select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--l
 .msg{background:var(--glass);border-left:3px solid #3fb3c9;padding:5px 9px;border-radius:3px;font-size:14px;transition:opacity 1s}
 .msg.warn{border-left-color:#ffb431}.msg.gone{opacity:0;transition:opacity 1.5s}
 #hTrial{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:150px;font:13px var(--f-mono);color:var(--dim);text-align:right;max-width:60vw}
+#mapX{position:fixed;inset:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));z-index:20;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#9cc4d4}#mapX[hidden]{display:none}#mapXC{width:100%;height:100%;display:block;touch-action:none;cursor:grab}.mxBar{position:absolute;top:8px;right:8px;display:flex;gap:6px}.mxBar button{min-width:44px}
 #chart{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:150px;width:240px;height:240px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
 #menu{position:absolute;inset:0;background:rgba(6,11,14,.72);display:flex;align-items:center;justify-content:center;z-index:5}
 #menu[hidden],#seaPanel[hidden]{display:none}
@@ -64,7 +65,8 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
 <div class="panel" id="tools"><button id="bMenu">Menu</button><button id="bView">View: Chase</button><button id="bWarp">Time ×1</button><button id="bSound">Sound on</button><button id="bPanel">Sea &amp; weather</button></div>
 <div id="log"></div>
 <div id="hTrial"></div>
-<canvas id="chart" width="240" height="240" aria-label="Chart: click to change the scale" title="Click to change the scale"></canvas>
+<canvas id="chart" width="240" height="240" aria-label="Chart: tap to open it full size" title="Click to open the chart full size"></canvas>
+<div id="mapX" hidden><canvas id="mapXC" aria-label="The chart: drag to move it, pinch or scroll to zoom"></canvas><div class="mxBar"><button id="mxIn" aria-label="Zoom in">+</button><button id="mxOut" aria-label="Zoom out">−</button><button id="mxCentre" class="on">Follow</button><button id="mxClose">Close</button></div></div>
 <div class="panel" id="seaPanel">
   <h3>Sea &amp; weather</h3>
   <span>Wind</span><span><select id="sBft" aria-label="Beaufort force"></select> from <select id="sWdir" aria-label="Wind direction"></select></span>
@@ -114,6 +116,7 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
 <script src="js/spray.js"></script>
 <script src="js/port.js"></script>
 <script src="js/castle.js"></script>
+<script src="js/ground.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

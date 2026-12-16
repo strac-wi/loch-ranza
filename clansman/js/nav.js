@@ -11,25 +11,83 @@ function chartInit() {
     im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 255;
   }
   g.putImageData(im, 0, 0); NAV.chartImg = c; NAV.chart = $('chart').getContext('2d');
-  $('chart').onclick = () => { NAV.zoom = (NAV.zoom + 1) % NAV.zooms.length; };
+  mapXInit();
   NAV.routes = ((WORLD.meta.features || {}).routes || []).map(r => ({ n: r.n || '', pts: Array.from({ length: r.pts.length / 2 }, (_, k) => [r.pts[k * 2], r.pts[k * 2 + 1]]) }));
 }
-function chartDraw() {
-  const g = NAV.chart; if (!g || !NAV.chartImg) return;
-  const W = g.canvas.width, H = g.canvas.height, span = NAV.zooms[NAV.zoom], s = W / span, O = WORLD.ov, cx = SH.x, cy = SH.y;
+// the chart drawn into a canvas: centred on (cx, cy), span metres across its shorter side. The big one, zoomed in, has
+// the roads, piers and buildings too, the linkspans, and the places' names
+function chartPaint(g, W, H, cx, cy, span, big) {
+  const s = Math.min(W, H) / span, O = WORLD.ov, u = big ? MAPX.u : 1;
   const toC = (x, y) => [W / 2 + (x - cx) * s, H / 2 - (y - cy) * s];
   g.fillStyle = '#9cc4d4'; g.fillRect(0, 0, W, H); g.imageSmoothingEnabled = true;
   const [ix, iy] = toC(O.x0, O.y0 + O.h * O.step); g.drawImage(NAV.chartImg, ix, iy, O.w * O.step * s, O.h * O.step * s);
-  g.lineWidth = 1.5; g.setLineDash([5, 4]); g.strokeStyle = 'rgba(160,40,120,0.8)';
+  if (big && span < 6000 && NAV.feat) {   // close in: the roads, piers and buildings about the view
+    const M = WORLD.meta, T = M.tile, hw = W / s / 2, hh = H / s / 2, i0 = Math.floor((cx - hw - M.box[0]) / T), i1 = Math.floor((cx + hw - M.box[0]) / T), j0 = Math.floor((cy - hh - M.box[1]) / T), j1 = Math.floor((cy + hh - M.box[1]) / T);
+    const path = (x0, y0, pts) => { g.beginPath(); for (let k = 0; k < pts.length; k += 2) { const [px, py] = toC(x0 + pts[k], y0 + pts[k + 1]); k ? g.lineTo(px, py) : g.moveTo(px, py); } };
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const F = NAV.feat['T_' + i + '_' + j]; if (!F) continue; const x0 = M.box[0] + i * T, y0 = M.box[1] + j * T;
+      g.strokeStyle = '#8c8a82'; g.lineCap = g.lineJoin = 'round';
+      for (const [w, pts] of F.r || []) { g.lineWidth = Math.max(1 * u, w * s); path(x0, y0, pts); g.stroke(); }
+      g.fillStyle = '#b9b6ad'; for (const [, pts] of F.p || []) { path(x0, y0, pts); g.closePath(); g.fill(); }
+      if (span < 3000) { g.fillStyle = '#7c6f66'; for (const [, , pts] of F.b || []) { path(x0, y0, pts); g.closePath(); g.fill(); } }
+    }
+  }
+  g.lineWidth = 1.5 * u; g.setLineDash([5 * u, 4 * u]); g.strokeStyle = 'rgba(160,40,120,0.8)';
   for (const r of NAV.routes) { g.beginPath(); r.pts.forEach(([x, y], k) => { const p = toC(x, y); k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
   g.setLineDash([]);
-  if (NAV.route) { g.strokeStyle = 'rgba(200,0,140,0.95)'; g.lineWidth = 2.2; g.beginPath(); NAV.route.pts.forEach(([x, y], k) => { const p = toC(x, y); k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
-  for (const M of MARKS) { const [px, py] = toC(M.m.x, M.m.y); if (px < -5 || py < -5 || px > W + 5 || py > H + 5) continue; const c = markColours(M.m); g.fillStyle = '#' + (c[0] || 0x888888).toString(16).padStart(6, '0'); g.beginPath(); g.arc(px, py, M.lamp ? 3 : 2.2, 0, 7); g.fill(); }
+  if (NAV.route) { g.strokeStyle = 'rgba(200,0,140,0.95)'; g.lineWidth = 2.2 * u; g.beginPath(); NAV.route.pts.forEach(([x, y], k) => { const p = toC(x, y); k ? g.lineTo(...p) : g.moveTo(...p); }); g.stroke(); }
+  for (const M of MARKS) { const [px, py] = toC(M.m.x, M.m.y); if (px < -5 || py < -5 || px > W + 5 || py > H + 5) continue; const c = markColours(M.m); g.fillStyle = '#' + (c[0] || 0x888888).toString(16).padStart(6, '0'); g.beginPath(); g.arc(px, py, (M.lamp ? 3 : 2.2) * u, 0, 7); g.fill(); }
+  if (big) {
+    for (const b of BERTHS) { const [ax, ay] = toC(b.root[0], b.root[1]), [bx, by] = toC(b.tip[0], b.tip[1]); g.strokeStyle = '#e3b81f'; g.lineWidth = Math.max(3 * u, 8 * s); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); }
+    g.font = `${Math.round(12 * u)}px "IBM Plex Mono", monospace`; g.textAlign = 'center';
+    const minK = span > 40000 ? ['city', 'town'] : span > 12000 ? ['city', 'town', 'village'] : null;
+    for (const p of (WORLD.meta.features || {}).places || []) {
+      if (minK && !minK.includes(p.k)) continue; const [px, py] = toC(p.x, p.y); if (px < -60 || py < -20 || px > W + 60 || py > H + 20) continue;
+      g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText(p.n, px + 1 * u, py + 1 * u); g.fillStyle = '#2a3238'; g.fillText(p.n, px, py); }
+    g.textAlign = 'left';
+  }
   // her, to scale once she is big enough to see, else a triangle
-  g.save(); g.translate(W / 2, H / 2); g.rotate(SH.psi); g.fillStyle = '#d42c22'; g.strokeStyle = '#111'; g.lineWidth = 1;
-  const L = Math.max(10, 99 * s), B = Math.max(5, 15.8 * s); g.beginPath(); g.moveTo(0, -L / 2); g.lineTo(B / 2, -L / 4); g.lineTo(B / 2, L / 2); g.lineTo(-B / 2, L / 2); g.lineTo(-B / 2, -L / 4); g.closePath(); g.fill(); g.stroke();
-  g.strokeStyle = 'rgba(20,20,20,0.6)'; g.beginPath(); g.moveTo(0, -L / 2); g.lineTo(0, -L / 2 - 30); g.stroke(); g.restore();
-  g.fillStyle = 'rgba(10,17,21,0.75)'; g.fillRect(0, H - 18, 70, 18); g.fillStyle = '#dbe6eb'; g.font = '11px "IBM Plex Mono", monospace'; g.fillText((span / 1852).toFixed(span < 3000 ? 1 : 0) + ' nm', 6, H - 5);
+  const [sx, sy] = toC(SH.x, SH.y); g.save(); g.translate(sx, sy); g.rotate(SH.psi); g.fillStyle = '#d42c22'; g.strokeStyle = '#111'; g.lineWidth = 1 * u;
+  const L = Math.max(10 * u, 99 * s), B = Math.max(5 * u, 15.8 * s); g.beginPath(); g.moveTo(0, -L / 2); g.lineTo(B / 2, -L / 4); g.lineTo(B / 2, L / 2); g.lineTo(-B / 2, L / 2); g.lineTo(-B / 2, -L / 4); g.closePath(); g.fill(); g.stroke();
+  g.strokeStyle = 'rgba(20,20,20,0.6)'; g.beginPath(); g.moveTo(0, -L / 2); g.lineTo(0, -L / 2 - 30 * u); g.stroke(); g.restore();
+  const bar = span / 1852, txt = (bar < 3 ? bar.toFixed(1) : bar.toFixed(0)) + ' nm across';
+  g.fillStyle = 'rgba(10,17,21,0.75)'; g.fillRect(0, H - 18 * u, (big ? 130 : 70) * u, 18 * u); g.fillStyle = '#dbe6eb'; g.font = `${Math.round(11 * u)}px "IBM Plex Mono", monospace`; g.fillText(big ? txt : (span / 1852).toFixed(span < 3000 ? 1 : 0) + ' nm', 6 * u, H - 5 * u);
+}
+function chartDraw() {
+  const g = NAV.chart; if (!g || !NAV.chartImg) return;
+  chartPaint(g, g.canvas.width, g.canvas.height, SH.x, SH.y, NAV.zooms[NAV.zoom], false);
+  if (MAPX.open) mapXDraw();
+}
+// ---------- the big chart: tap the corner one. Drag it about, pinch, scroll or + and - to zoom; it follows her till dragged ----------
+const MAPX = { open: false, cx: 0, cy: 0, span: 6000, follow: true, u: 1, ptrs: new Map() };
+function mapXSize() { const c = $('mapXC'), r = c.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 3); c.width = Math.max(50, Math.round(r.width * dpr)); c.height = Math.max(50, Math.round(r.height * dpr)); MAPX.u = dpr; }
+function mapXDraw() { const c = $('mapXC'); if (MAPX.follow) { MAPX.cx = SH.x; MAPX.cy = SH.y; } chartPaint(c.getContext('2d'), c.width, c.height, MAPX.cx, MAPX.cy, MAPX.span, true); }
+function mapXOpen(on) { MAPX.open = on; $('mapX').hidden = !on; if (on) { MAPX.follow = true; $('mxCentre').classList.add('on'); MAPX.span = NAV.zooms[NAV.zoom] * 1.5; mapXSize(); mapXDraw(); } }
+function mapXZoom(f, px, py) {   // about a point on the canvas (its pixels), or the middle
+  const c = $('mapXC'), m = MAPX.span / Math.min(c.width, c.height), ns = clamp(MAPX.span * f, 400, 250000), nm = ns / Math.min(c.width, c.height);
+  if (px !== undefined && !MAPX.follow) { MAPX.cx += (px - c.width / 2) * (m - nm); MAPX.cy -= (py - c.height / 2) * (m - nm); }
+  MAPX.span = ns; mapXDraw();
+}
+function mapXInit() {
+  const c = $('mapXC');
+  $('chart').onclick = () => mapXOpen(true); $('mxClose').onclick = () => mapXOpen(false);
+  $('mxCentre').onclick = () => { MAPX.follow = true; $('mxCentre').classList.add('on'); mapXDraw(); };
+  $('mxIn').onclick = () => mapXZoom(1 / 1.6); $('mxOut').onclick = () => mapXZoom(1.6);
+  addEventListener('keydown', (e) => { if (MAPX.open && e.code === 'Escape') mapXOpen(false); });
+  addEventListener('resize', () => { if (MAPX.open) { mapXSize(); mapXDraw(); } });
+  c.addEventListener('wheel', (e) => { e.preventDefault(); const r = c.getBoundingClientRect(), k = c.width / r.width; mapXZoom(Math.exp(e.deltaY * 0.0015), (e.clientX - r.left) * k, (e.clientY - r.top) * k); }, { passive: false });
+  c.addEventListener('pointerdown', (e) => { try { c.setPointerCapture(e.pointerId); } catch (x) { } MAPX.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+  c.addEventListener('pointermove', (e) => {
+    const P = MAPX.ptrs; if (!P.has(e.pointerId)) return;
+    const r = c.getBoundingClientRect(), k = c.width / r.width, m = MAPX.span / Math.min(c.width, c.height) * k;
+    if (P.size === 1) { const p = P.get(e.pointerId), dx = e.clientX - p.x, dy = e.clientY - p.y; if (MAPX.follow && Math.hypot(dx, dy) < 3) return;
+      if (MAPX.follow) { MAPX.follow = false; $('mxCentre').classList.remove('on'); } MAPX.cx -= dx * m; MAPX.cy += dy * m; }
+    else if (P.size === 2) { const [a, b] = [...P.entries()], o = a[0] === e.pointerId ? b[1] : a[1], p = P.get(e.pointerId), d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+      if (d0 > 10 && d1 > 10) mapXZoom(d0 / d1, ((e.clientX + o.x) / 2 - r.left) * k, ((e.clientY + o.y) / 2 - r.top) * k); }
+    P.set(e.pointerId, { x: e.clientX, y: e.clientY }); mapXDraw();
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) c.addEventListener(ev, (e) => MAPX.ptrs.delete(e.pointerId));
+  featAll().then(F => { NAV.feat = F; groundDetailCheck(); });
 }
 // ---------- the routes: one picked by name, followed by the autopilot ----------
 const OBAN = [63178, -20520];   // the ferry terminal at Oban's Railway Pier, in the world's frame

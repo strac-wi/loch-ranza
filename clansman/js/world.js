@@ -107,13 +107,16 @@ const LAND_NEAR_GLSL = `
           // bare rock on the steep faces and crags
           vec3 rock = vec3(0.43, 0.42, 0.39) * (0.8 + 0.4 * n2);
           diffuseColor.rgb = mix(diffuseColor.rgb, rock, smoothstep(0.42, 0.68, slope + (n1 - 0.5) * 0.25) * step(1.2, h));
-          // mottled ground: tussocks, heather clumps, sheep tracks
-          diffuseColor.rgb *= 1.0 + ((n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.16) * mid + (n3 - 0.5) * 0.14 * near;
+          // the ground painted about the terminals: roads, the marshalling area, gardens, the shore (ground.js)
+          vec4 dt = detailAt(uDet0, uDet0R, p) + detailAt(uDet1, uDet1R, p);
+          diffuseColor.rgb = mix(diffuseColor.rgb, dt.rgb / max(dt.a, 0.001), dt.a);
+          // mottled ground: tussocks, heather clumps, sheep tracks (less of it on tarmac)
+          diffuseColor.rgb *= 1.0 + (((n1 - 0.5) * 0.22 + (n2 - 0.5) * 0.16) * mid + (n3 - 0.5) * 0.14 * near) * (1.0 - 0.75 * dt.a);
           // darker wet ground and weed just above the water
           diffuseColor.rgb *= 1.0 - 0.3 * (1.0 - smoothstep(0.05, 0.9, h)) * step(-0.6, h);
           // ground texture close in, picked by what the ground is: rock on the steep, sand and weed along the shore,
           // pasture where it is green, heather and bracken where it is brown; two scales so the repeat does not show
-          float dn = (1.0 - smoothstep(80.0, 750.0, dist)) * step(0.5, uGnd);
+          float dn = (1.0 - smoothstep(80.0, 750.0, dist)) * step(0.5, uGnd) * (1.0 - 0.6 * dt.a);
           if (dn > 0.0) {
             vec3 c = diffuseColor.rgb;
             float green = clamp((c.g - max(c.r, c.b)) * 7.0, 0.0, 1.0);
@@ -145,6 +148,8 @@ function landMaterial(far) {
     Object.assign(sh.uniforms, LAND_U, far ? {} : GROUND_U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; uniform sampler2D uCov; uniform vec4 uCovR; uniform float uSeaCut;\n' + NOISE_GLSL + (far ? '' : `
+        uniform sampler2D uDet0; uniform vec4 uDet0R; uniform sampler2D uDet1; uniform vec4 uDet1R;
+        vec4 detailAt(sampler2D t, vec4 R, vec2 p){ vec2 uv = (p - R.xy) / R.zw; float e = min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)); return e < 0.0 ? vec4(0.0) : texture2D(t, uv) * smoothstep(0.0, 0.1, e); }
         uniform float uGnd; uniform sampler2D uGround; uniform sampler2D uGP0; uniform sampler2D uGP1; uniform sampler2D uGP2; uniform sampler2D uGP3; uniform sampler2D uGP4; uniform vec3 uGPM[5];
         vec3 gp(sampler2D t, vec3 m, vec2 a, vec2 b, vec2 c, float fine){
           vec3 x = mix(texture2D(t, a).rgb * 0.6 + texture2D(t, b).rgb * 0.4, texture2D(t, c).rgb, fine);
@@ -176,7 +181,7 @@ function colourFor(cls, h, slope, out, k, x, y, beach) {
   }
   else if (cls === 2) c = [0.44 + n * 0.05, 0.43 + n * 0.05, 0.39];
   else if (cls === 5) c = [0.17 + n * 0.03, 0.24 + n * 0.03, 0.15];
-  else if (cls === 6) c = [0.45 + n * 0.05, 0.46 + n * 0.04, 0.38];   // a village: houses among gardens and rough ground
+  else if (cls === 6) c = [0.39 + n * 0.05, 0.45 + n * 0.04, 0.31];   // a village: houses among gardens and grass
   else if (cls === 7) c = [0.36 + n * 0.05, 0.37 + n * 0.04, 0.26];   // bog
   else if (cls === 4) c = [0.37 + n * 0.05, 0.33 + n * 0.04, 0.25];   // heather moor
   else if (h < 4) c = [0.43 + n * 0.04, 0.45 + n * 0.04, 0.30];
@@ -237,7 +242,7 @@ async function tileLoad(i, j) {
     for (let b = 0; b < w; b++) for (let a = 0; a < w; a++) cls[b * w + a] = d[((w - 1 - b) * w + a) * 4 + 2] >> 4;
     rec.cls = cls;
     if (!WORLD.want.has(key)) { WORLD.tiles.delete(key); return; }
-    rec.mesh = gridMesh(rec.H, w, w, T / N, rec.x0, rec.y0, cls, LAND_MAT); scene.add(rec.mesh); coverSet(i, j, true);
+    rec.mesh = gridMesh(rec.H, w, w, T / N, rec.x0, rec.y0, cls, LAND_MAT); scene.add(rec.mesh); coverSet(i, j, true); groundDetailCheck();
     tileFeatures(rec);
     WORLD.dirty = true;
   } catch (e) { rec.failed = true; }
