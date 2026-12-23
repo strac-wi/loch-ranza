@@ -85,7 +85,10 @@ function groundTex(N = 256) {
 // the photographs of real ground (Poly Haven, CC0) the Loch Ranza page's HD version uses, with each one's average colour:
 // short turf, rough grazing, rock, beach sand, weed and stones. Only their light and shade is used, so the land keeps its own colours.
 const GROUND_PH = [['pasture', [0.313, 0.308, 0.11]], ['rough', [0.382, 0.312, 0.157]], ['rock', [0.431, 0.363, 0.205]], ['sand', [0.509, 0.449, 0.359]], ['wrack', [0.294, 0.268, 0.177]]];
-const GROUND_U = { uGnd: { value: 0 }, uGround: { value: null }, uGP0: { value: null }, uGP1: { value: null }, uGP2: { value: null }, uGP3: { value: null }, uGP4: { value: null },
+// the painted ground about the terminals (ground.js fills these in; until then, and if it never does, a clear pixel)
+const DET_BLANK = (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; })();
+const GROUND_U = { uDet0: { value: DET_BLANK }, uDet0R: { value: new THREE.Vector4(0, 0, 1, 1) }, uDet1: { value: DET_BLANK }, uDet1R: { value: new THREE.Vector4(0, 0, 1, 1) },
+  uGnd: { value: 0 }, uGround: { value: null }, uGP0: { value: null }, uGP1: { value: null }, uGP2: { value: null }, uGP3: { value: null }, uGP4: { value: null },
   uGPM: { value: GROUND_PH.map(([, m]) => new THREE.Vector3(...m)) } };
 function groundInit() {
   const made = () => { if (GROUND_U.uGnd.value) return; GROUND_U.uGround.value = groundTex(); GROUND_U.uGnd.value = 1; };
@@ -238,11 +241,11 @@ async function tileLoad(i, j) {
   WORLD.tiles.set(key, rec); WORLD.loading++;
   try {
     const im = await loadImg(`world/tiles/T_${i}_${j}.png`), d = imgData(im), w = N + 1;
-    rec.H = decodeHeights(d, w, w); kisimulFlatten(rec, w, T / N); const cls = new Uint8Array(w * w);
+    rec.H = decodeHeights(d, w, w); if (typeof kisimulFlatten === 'function') kisimulFlatten(rec, w, T / N); const cls = new Uint8Array(w * w);
     for (let b = 0; b < w; b++) for (let a = 0; a < w; a++) cls[b * w + a] = d[((w - 1 - b) * w + a) * 4 + 2] >> 4;
     rec.cls = cls;
     if (!WORLD.want.has(key)) { WORLD.tiles.delete(key); return; }
-    rec.mesh = gridMesh(rec.H, w, w, T / N, rec.x0, rec.y0, cls, LAND_MAT); scene.add(rec.mesh); coverSet(i, j, true); groundDetailCheck();
+    rec.mesh = gridMesh(rec.H, w, w, T / N, rec.x0, rec.y0, cls, LAND_MAT); scene.add(rec.mesh); coverSet(i, j, true); if (typeof groundDetailCheck === 'function') groundDetailCheck();
     tileFeatures(rec);
     WORLD.dirty = true;
   } catch (e) { rec.failed = true; }

@@ -22,7 +22,7 @@ async function tileFeatures(rec) {
   // buildings: walls up from the lowest ground under them; a pitched roof on a small house, flat on anything big
   for (const [hgt, kind, pts] of F.b) {
     const n = pts.length / 2; if (n < 3) continue;
-    { let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += pts[k * 2] / n; cy += pts[k * 2 + 1] / n; } if (inKisimul(rec.x0 + cx, rec.y0 + cy)) continue; }   // the castle is built whole, in castle.js
+    { let cx = 0, cy = 0; for (let k = 0; k < n; k++) { cx += pts[k * 2] / n; cy += pts[k * 2 + 1] / n; } if (typeof inKisimul === 'function' && inKisimul(rec.x0 + cx, rec.y0 + cy)) continue; }   // the castle is built whole, in castle.js
     let base = 1e9; for (let k = 0; k < n; k++) base = Math.min(base, tileHeight(rec, pts[k * 2], pts[k * 2 + 1]));
     let area = 0; for (let k = 0; k < n; k++) { const a = k * 2, b = ((k + 1) % n) * 2; area += pts[a] * pts[b + 1] - pts[b] * pts[a + 1]; }
     const ccw = area > 0, small = Math.abs(area) / 2 < 260 && n <= 8 && hgt < 12, eave = base + (small ? hgt * 0.62 : hgt), wall = c.setHex(WALLS[Math.floor(rnd() * WALLS.length)]).clone(), roof = c.setHex(ROOFS[Math.floor(rnd() * ROOFS.length)]).clone();
@@ -46,7 +46,7 @@ async function tileFeatures(rec) {
   mk(wp, wc, FEAT_MATS.wall); mk(rp, rc, FEAT_MATS.roof);
   // piers and breakwaters: a deck three metres above the sea (above high water springs), sides down into it
   for (const [kind, pts0] of F.p) {
-    const pts = berthClip(rec.x0, rec.y0, pts0), n = pts.length / 2; if (n < 3) continue; const top = kind === 'breakwater' ? 2.6 : 3.2, sh = new THREE.Shape();   // cut back where a linkspan runs out over it
+    const pts = typeof berthClip === 'function' ? berthClip(rec.x0, rec.y0, pts0) : pts0, n = pts.length / 2; if (n < 3) continue; const top = kind === 'breakwater' ? 2.6 : 3.2, sh = new THREE.Shape();   // cut back where a linkspan runs out over it
     for (let k = 0; k < n; k++) (k ? sh.lineTo : sh.moveTo).call(sh, pts[k * 2], pts[k * 2 + 1]);
     const gg = new THREE.ExtrudeGeometry(sh, { depth: top + 8, bevelEnabled: false }).rotateX(-Math.PI / 2).translate(0, -8, 0);
     const m = new THREE.Mesh(gg, FEAT_MATS.pier); m.castShadow = m.receiveShadow = true; g.add(m);
@@ -54,7 +54,7 @@ async function tileFeatures(rec) {
   // roads: ribbons laid on the ground
   { const p = [], idx = []; let v = 0;
     for (const [w, pts] of F.r) {
-      const n = pts.length / 2; if (n < 2) continue; if (inDetail(rec.x0 + pts[0], rec.y0 + pts[1])) continue; const S = [];   // (inside a painted terminal, the road is in its ground: ground.js)
+      const n = pts.length / 2; if (n < 2) continue; if (typeof inDetail === 'function' && inDetail(rec.x0 + pts[0], rec.y0 + pts[1])) continue; const S = [];   // (inside a painted terminal, the road is in its ground: ground.js)
       for (let k = 0; k < n - 1; k++) { const ax = pts[k * 2], ay = pts[k * 2 + 1], bx = pts[k * 2 + 2], by = pts[k * 2 + 3], l = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.ceil(l / 8)); for (let s = 0; s < m; s++) S.push([ax + (bx - ax) * s / m, ay + (by - ay) * s / m]); }
       S.push([pts[(n - 1) * 2], pts[(n - 1) * 2 + 1]]);
       for (let k = 0; k < S.length; k++) { const a = S[Math.max(0, k - 1)], b = S[Math.min(S.length - 1, k + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2;

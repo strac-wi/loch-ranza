@@ -55,7 +55,7 @@ function chartPaint(g, W, H, cx, cy, span, big) {
 }
 function chartDraw() {
   const g = NAV.chart; if (!g || !NAV.chartImg) return;
-  chartPaint(g, g.canvas.width, g.canvas.height, SH.x, SH.y, NAV.zooms[NAV.zoom], false);
+  if (!document.body.classList.contains('chartOff')) chartPaint(g, g.canvas.width, g.canvas.height, SH.x, SH.y, NAV.zooms[NAV.zoom], false);
   if (MAPX.open) mapXDraw();
 }
 // ---------- the big chart: tap the corner one. Drag it about, pinch, scroll or + and - to zoom; it follows her till dragged ----------
@@ -71,6 +71,10 @@ function mapXZoom(f, px, py) {   // about a point on the canvas (its pixels), or
 function mapXInit() {
   const c = $('mapXC');
   $('chart').onclick = () => mapXOpen(true); $('mxClose').onclick = () => mapXOpen(false);
+  // the corner chart folds away (and stays folded next time) to leave the view clear
+  const fold = (off) => { document.body.classList.toggle('chartOff', off); const b = $('bChartTog'); b.textContent = off ? 'Chart' : '–'; b.title = b.ariaLabel = off ? 'Show the chart' : 'Hide the chart'; try { localStorage.setItem('clansman.chartOff', off ? '1' : ''); } catch (e) { } };
+  let off0 = false; try { off0 = localStorage.getItem('clansman.chartOff') === '1'; } catch (e) { } fold(off0);
+  $('bChartTog').onclick = () => fold(!document.body.classList.contains('chartOff'));
   $('mxCentre').onclick = () => { MAPX.follow = true; $('mxCentre').classList.add('on'); mapXDraw(); };
   $('mxIn').onclick = () => mapXZoom(1 / 1.6); $('mxOut').onclick = () => mapXZoom(1.6);
   addEventListener('keydown', (e) => { if (MAPX.open && e.code === 'Escape') mapXOpen(false); });
@@ -87,7 +91,7 @@ function mapXInit() {
     P.set(e.pointerId, { x: e.clientX, y: e.clientY }); mapXDraw();
   });
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) c.addEventListener(ev, (e) => MAPX.ptrs.delete(e.pointerId));
-  featAll().then(F => { NAV.feat = F; groundDetailCheck(); });
+  featAll().then(F => { NAV.feat = F; if (typeof groundDetailCheck === 'function') groundDetailCheck(); });
 }
 // ---------- the routes: one picked by name, followed by the autopilot ----------
 const OBAN = [63178, -20520];   // the ferry terminal at Oban's Railway Pier, in the world's frame
@@ -146,7 +150,7 @@ function pierPush(P, x, y) {   // the shortest way out of a pier from inside it
   return [best, nx, ny];
 }
 // what she can strike: the piers about her, and Kisimul Castle's rock
-function* contactPolys() { for (const t of WORLD.tiles.values()) yield* (t.piers || []); if (KISIMUL.poly) yield KISIMUL.poly; }
+function* contactPolys() { for (const t of WORLD.tiles.values()) yield* (t.piers || []); if (typeof KISIMUL !== 'undefined' && KISIMUL.poly) yield KISIMUL.poly; }
 // forces on her (body frame X ahead, Y to starboard, N) from the seabed under her hull and the piers she touches
 function contactForces(S) {
   if (!WORLD.ready) return null;

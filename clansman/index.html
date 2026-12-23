@@ -32,9 +32,10 @@ select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--l
 #log{position:absolute;left:max(12px,env(safe-area-inset-left));top:124px;width:min(420px,calc(100vw - 24px));display:flex;flex-direction:column;gap:4px;pointer-events:none}
 .msg{background:var(--glass);border-left:3px solid #3fb3c9;padding:5px 9px;border-radius:3px;font-size:14px;transition:opacity 1s}
 .msg.warn{border-left-color:#ffb431}.msg.gone{opacity:0;transition:opacity 1.5s}
-#hTrial{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:150px;font:13px var(--f-mono);color:var(--dim);text-align:right;max-width:60vw}
+#hTrial{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:calc(var(--ctlH,126px) + 24px);font:13px var(--f-mono);color:var(--dim);text-align:right;max-width:60vw}
 #mapX{position:fixed;inset:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));z-index:20;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#9cc4d4}#mapX[hidden]{display:none}#mapXC{width:100%;height:100%;display:block;touch-action:none;cursor:grab}.mxBar{position:absolute;top:8px;right:8px;display:flex;gap:6px}.mxBar button{min-width:44px}
-#chart{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:150px;width:240px;height:240px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+#bChartTog{position:absolute;right:calc(max(12px,env(safe-area-inset-right)) + 4px);bottom:calc(var(--ctlH,126px) + 230px);z-index:3;padding:2px 10px;min-width:34px;font-size:14px;line-height:1.3}body.chartOff #chart{display:none}body.chartOff #bChartTog{bottom:calc(var(--ctlH,126px) + 24px);padding:6px 12px}.ln{display:none}
+#chart{position:absolute;right:max(12px,env(safe-area-inset-right));bottom:calc(var(--ctlH,126px) + 24px);width:240px;height:240px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
 #menu{position:absolute;inset:0;background:rgba(6,11,14,.72);display:flex;align-items:center;justify-content:center;z-index:5}
 #menu[hidden],#seaPanel[hidden]{display:none}
 #menu .card{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;background:#0d171c;border:1px solid var(--line);border-radius:8px;padding:22px 26px;box-sizing:border-box}
@@ -54,7 +55,7 @@ select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--l
 #menu .keys{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:15px;margin:10px 0 16px}
 kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);border-radius:3px;padding:1px 5px}
 .fine{font-size:13px!important;color:var(--dim)}
-@media (max-width:760px){#chart{width:150px;height:150px;bottom:226px}#nav{gap:2px 12px;padding:6px 10px}#nav i{font-size:10px;letter-spacing:.08em}#nav b{font-size:15px}#tools{top:66px}#tools button{padding:5px 7px;font-size:12px}#log{top:132px}#seaPanel{top:132px;z-index:2}#hTrial{display:none}}
+@media (max-width:760px){#chart{width:150px;height:150px}#bChartTog{bottom:calc(var(--ctlH,140px) + 140px)}.lw{display:none}.ln{display:inline}#ctl{gap:3px 8px;padding:6px 8px;font-size:12px}#ctl label{font-size:10px;letter-spacing:.06em}#ctl .row{gap:3px}#ctl button{padding:4px 5px;font-size:12px;letter-spacing:.04em}#nav{gap:2px 12px;padding:6px 10px}#nav i{font-size:10px;letter-spacing:.08em}#nav b{font-size:15px}#tools{top:66px}#tools button{padding:5px 7px;font-size:12px}#log{top:132px}#seaPanel{top:132px;z-index:2}#hTrial{display:none}}
 </style>
 </head>
 <body>
@@ -66,6 +67,7 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
 <div id="log"></div>
 <div id="hTrial"></div>
 <canvas id="chart" width="240" height="240" aria-label="Chart: tap to open it full size" title="Click to open the chart full size"></canvas>
+<button id="bChartTog" aria-label="Hide the chart" title="Hide the chart">–</button>
 <div id="mapX" hidden><canvas id="mapXC" aria-label="The chart: drag to move it, pinch or scroll to zoom"></canvas><div class="mxBar"><button id="mxIn" aria-label="Zoom in">+</button><button id="mxOut" aria-label="Zoom out">−</button><button id="mxCentre" class="on">Follow</button><button id="mxClose">Close</button></div></div>
 <div class="panel" id="seaPanel">
   <h3>Sea &amp; weather</h3>
@@ -75,10 +77,10 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
   <div id="sNote"></div>
 </div>
 <div class="panel" id="ctl">
-  <label for="cPort">Port pitch</label><input type="range" id="cPort" min="-100" max="100" value="0">
-  <label for="cStbd">Stbd pitch</label><input type="range" id="cStbd" min="-100" max="100" value="0">
+  <label for="cPort"><span class="lw">Port pitch</span><span class="ln">Port</span></label><input type="range" id="cPort" min="-100" max="100" value="0">
+  <label for="cStbd"><span class="lw">Stbd pitch</span><span class="ln">Stbd</span></label><input type="range" id="cStbd" min="-100" max="100" value="0">
   <label for="cRud">Helm</label><input type="range" id="cRud" min="-35" max="35" value="0" style="grid-column:2/5">
-  <div class="row"><label style="align-self:center"><input type="checkbox" id="cLink" checked> Levers together</label><button id="bStop">Zero pitch</button><button id="bMid">Midships</button><button id="bBtP">◀ Thruster</button><button id="bBtS">Thruster ▶</button><button id="bAP">Autopilot</button><button id="bHorn">Horn</button><button id="bBow">Bow: shut</button><button id="bStern">Stern: shut</button><button id="bLines">Lines</button></div>
+  <div class="row"><label style="align-self:center"><input type="checkbox" id="cLink" checked> <span class="lw">Levers together</span><span class="ln">Linked</span></label><button id="bStop">Zero pitch</button><button id="bMid">Midships</button><button id="bBtP">◀ Thruster</button><button id="bBtS">Thruster ▶</button><button id="bAP">Autopilot</button><button id="bHorn">Horn</button><button id="bBow">Bow: shut</button><button id="bStern">Stern: shut</button><button id="bLines">Lines</button></div>
 </div>
 <div id="menu"><div class="card">
   <nav class="shipSwitch" aria-label="Choose the ship"><a href="../index.html"><b>MV Loch Ranza</b><small>Sound of Gigha, and the RIB</small></a><span class="on" aria-current="page"><b>MV Clansman</b><small>Oban to Craignure and Barra</small></span></nav>
@@ -105,18 +107,18 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
   <p class="fine" style="margin-top:14px">Her particulars are CMAL's and CalMac's: 99.0 × 15.8 m, 3.22 m draught, 5,499 gt, 2 × MaK 8M32 (10,299 hp), 2 × CP propellers, 2 × Ulstein 90TV bow thrusters of 7 t, 16.5 kn. Her displacement, rudders, deck heights and lines are not published and are worked out or drawn to her general arrangement as a CalMac major unit; her handling is from published hull regressions, tuned to usual figures for a ferry of her size. Coast and land cover © OpenStreetMap contributors (ODbL); heights © DLR/Airbus, Copernicus DEM GLO-30; depths EMODnet Bathymetry DTM 2020. Not for navigation.</p>
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/core.js"></script>
-<script src="js/sea.js"></script>
-<script src="js/clansman.js"></script>
-<script src="js/dynamics.js"></script>
-<script src="js/alarms.js"></script>
-<script src="js/world.js"></script>
-<script src="js/features.js"></script>
-<script src="js/nav.js"></script>
-<script src="js/spray.js"></script>
-<script src="js/port.js"></script>
-<script src="js/castle.js"></script>
-<script src="js/ground.js"></script>
-<script src="js/main.js"></script>
+<script src="js/core.js?v=b9364fec"></script>
+<script src="js/sea.js?v=b9364fec"></script>
+<script src="js/clansman.js?v=b9364fec"></script>
+<script src="js/dynamics.js?v=b9364fec"></script>
+<script src="js/alarms.js?v=b9364fec"></script>
+<script src="js/world.js?v=b9364fec"></script>
+<script src="js/features.js?v=b9364fec"></script>
+<script src="js/nav.js?v=b9364fec"></script>
+<script src="js/spray.js?v=b9364fec"></script>
+<script src="js/port.js?v=b9364fec"></script>
+<script src="js/castle.js?v=b9364fec"></script>
+<script src="js/ground.js?v=b9364fec"></script>
+<script src="js/main.js?v=b9364fec"></script>
 </body>
 </html>

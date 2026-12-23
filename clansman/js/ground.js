@@ -60,8 +60,6 @@ function paintDetail(D, F) {
   for (const P of piers) grow(P, 0.6, 'rgba(150,147,138,0.9)');
   const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.premultiplyAlpha = true; return t;
 }
-const DET_BLANK = (() => { const t = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; })();
-Object.assign(GROUND_U, { uDet0: { value: DET_BLANK }, uDet0R: { value: new THREE.Vector4(0, 0, 1, 1) }, uDet1: { value: DET_BLANK }, uDet1R: { value: new THREE.Vector4(0, 0, 1, 1) } });
 // once the map's features are in and the tiles under a terminal are loaded, its ground is painted (once)
 function groundDetailCheck() {
   if (!NAV.feat) return;

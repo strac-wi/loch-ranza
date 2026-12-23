@@ -95,7 +95,16 @@ function doorsStep(dt) {
 }
 function doorsReset() { Object.assign(DOOR, { bow: false, stern: false, v: 0, r: 0, s: 0, moving: false, bowSaid: 'shut', sternSaid: 'shut', warnT: -99 }); }
 const DOOR_WORD = { shut: 'shut', open: 'open', opening: 'opening…', shutting: 'shutting…' };
+// on a phone the controls are compact: shorter words on the buttons; and what sits above them (the chart, its fold
+// button) is kept clear of them however tall they come out (--ctlH)
+const NARROW = matchMedia('(max-width:760px)');
+const SHORT = { bStop: ['Zero pitch', 'Zero'], bMid: ['Midships', 'Mid'], bBtP: ['◀ Thruster', '◀ Thr'], bBtS: ['Thruster ▶', 'Thr ▶'] };
+function ctlFit() {
+  for (const [id, [w, n]] of Object.entries(SHORT)) setT($(id), NARROW.matches ? n : w);
+  requestAnimationFrame(() => document.documentElement.style.setProperty('--ctlH', $('ctl').offsetHeight + 'px'));
+}
 function panelControls() {
+  ctlFit(); NARROW.addEventListener ? NARROW.addEventListener('change', ctlFit) : NARROW.addListener(ctlFit); addEventListener('resize', ctlFit);
   $('cPort').oninput = () => { GAME.touched = true; const v = $('cPort').value / 100; setLevers(v, CTL.link ? v : SH.lever[1]); };
   $('cStbd').oninput = () => { GAME.touched = true; const v = $('cStbd').value / 100; setLevers(CTL.link ? v : SH.lever[0], v); };
   $('cLink').onchange = () => { CTL.link = $('cLink').checked; };
@@ -299,15 +308,16 @@ function uiStep() {
   setT($('hHdg'), fmt3(SH.psi / DEG) + '°'); setT($('hSog'), sog.toFixed(1));
   setT($('hWind'), `${POINTS[+$('sWdir').value]} ${SEA.windKn.toFixed(0)} · ${seaHere().Hs.toFixed(1)} m`); if (!$('seaPanel').hidden) seaNote();
   // what the panel no longer shows is on the controls: the autopilot's course on its button, a thruster's button lit while it runs
-  setT($('bAP'), SH.ap.on ? `Autopilot ${fmt3(SH.ap.set)}°` : 'Autopilot');
+  setT($('bAP'), (NARROW.matches ? 'AP' : 'Autopilot') + (SH.ap.on ? ` ${fmt3(SH.ap.set)}°` : ''));
   $('bBtP').classList.toggle('on', SH.btOut < -0.05); $('bBtS').classList.toggle('on', SH.btOut > 0.05);
   // how far is left to the end of the track, and how long at her speed over the ground
   if (NAV.route && routeNearest(NAV.route, SH.x, SH.y).off < 3000) { const m = routeToGo(NAV.route, SH.x, SH.y), nm = m / 1852, hrs = sog > 1 ? nm / sog : 0, hh = Math.floor(hrs), mm = Math.round((hrs - hh) * 60);
     setT($('hTrkL'), 'To ' + routeDest(NAV.route)); setT($('hTrk'), (nm < 10 ? nm.toFixed(1) : nm.toFixed(0)) + ' nm' + (hrs > 0 && hrs < 48 ? ` ${hh}:${String(mm % 60).padStart(2, '0')}` : '')); }
   $('cTrk').hidden = !(NAV.route && routeNearest(NAV.route, SH.x, SH.y).off < 3000);   // off any track, nothing to show
   setT($('hTrial'), GAME.lastTrial);
-  setT($('bBow'), 'Bow: ' + DOOR_WORD[DOOR.bowSaid]); setT($('bStern'), 'Stern: ' + DOOR_WORD[DOOR.sternSaid]);
-  setT($('bLines'), PORT.moor ? (PORT.moor.fast ? 'Lines: let go' : 'Lines: heaving in…') : PORT.near ? 'Lines: make fast' : 'Lines'); $('bLines').classList.toggle('on', !!PORT.near || !!PORT.moor);
+  { const hC = $('ctl').offsetHeight; if (hC !== GAME.ctlH) { GAME.ctlH = hC; document.documentElement.style.setProperty('--ctlH', hC + 'px'); } }   // the chart kept clear of the controls as their buttons change
+  const sep = NARROW.matches ? ' ' : ': '; setT($('bBow'), 'Bow' + sep + DOOR_WORD[DOOR.bowSaid]); setT($('bStern'), 'Stern' + sep + DOOR_WORD[DOOR.sternSaid]);
+  setT($('bLines'), NARROW.matches ? (PORT.moor ? (PORT.moor.fast ? 'Let go' : 'Heaving…') : PORT.near ? 'Make fast' : 'Lines') : PORT.moor ? (PORT.moor.fast ? 'Lines: let go' : 'Lines: heaving in…') : PORT.near ? 'Lines: make fast' : 'Lines'); $('bLines').classList.toggle('on', !!PORT.near || !!PORT.moor);
 }
 // a turning trial measured whenever the helm goes hard over from a steady course: the advance at 90 degrees, the
 // tactical diameter at 180
@@ -439,7 +449,7 @@ function start() {
     : kind === 'berth' ? 'Stopped in Oban Bay. Pitch ahead (W) and helm (A/D) to get her going; P puts the autopilot on the track for Craignure. B and N work the bow and stern doors.'
     : kind === 'trials' ? 'Out in the Firth of Lorn on the autopilot. W/S the pitch, A/D the helm, P the autopilot, Z/X the bow thrusters, V the view.'
     : kind === 'castlebay' ? 'Off Oban on the track for Castlebay: 76 nm, nearly five hours at her service speed. T (or Time) runs the clock up to 32 times as fast. A/D takes her off the track; P puts her back.'
-    : kind === 'barra' ? 'Coming in to Castlebay on the autopilot, 4 nm out. A mile out it eases her to dead slow; the track ends off the pier, and you take her alongside by hand (the bow thrusters are Z/X).'
+    : kind === 'barra' ? 'Coming in to Castlebay on the autopilot, 4 nm out. A mile out it eases her to dead slow; then the pilot swings her off the berth, backs her on to the linkspan and lets her stern door down. Any helm, lever or thruster and she is yours.'
     : 'Off Oban, following the track for Craignure on the autopilot. A/D or the helm takes her off it; P puts it back.');
 }
 panelInit(); panelControls();
