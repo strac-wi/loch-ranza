@@ -184,10 +184,72 @@ function cameraStep(rdt = 0) {
 }
 // ---------- the bridge windows: wetted by the spray she throws over her bow and by a gale's blown spume, drying slowly;
 // the wipers run while they are wet and park at the end of their sweep when dry
+// a drop of spray striking the wheelhouse front at its windows (spray.js): a burst on the glass, a little more wet, and
+// heard on the bridge as a slap of water (a few at a time, not every drop)
+function glassHit(x, y, size) {
+  GAME.glassN = (GAME.glassN || 0) + 1;
+  const t = SH.t; if (Math.random() < 0.35 && t - (GAME.splatT || -9) > 0.04) { GAME.splatT = t; SHIP.bridge.splat(x, y, size); }
+  if (AU.ctx && AU.on && GAME.warp <= 4 && t - (GAME.slapT || -9) > 0.18) { GAME.slapT = t; const k = GAME.view === 'bridge' ? 1 : GAME.view.startsWith('wing') ? 0.5 : 0.08 / (1 + GAME.cam.dist / 150);
+    const ctx = AU.ctx, s = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), g = ctx.createGain(), t0 = ctx.currentTime + 0.01;
+    s.buffer = AU.noise; bp.type = 'bandpass'; bp.frequency.value = 700 + Math.random() * 900; bp.Q.value = 0.8; g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.09 * k * clamp(0.5 + size * 0.3, 0.5, 1.3), t0 + 0.01); g.gain.setTargetAtTime(0, t0 + 0.03, 0.09);
+    s.connect(bp); bp.connect(g); g.connect(AU.master); s.start(t0, Math.random() * 1.5); s.stop(t0 + 0.6); }
+}
+// ---------- the wheelhouse's instruments: drawn only while you are on the bridge ----------
+function bridgeStep(dt) {
+  const K = SHIP.bridge && SHIP.bridge.kit; if (!K) return;
+  K.levers.forEach((p, i) => { p.rotation.x = -(SH.pitch[i] || 0) * 0.55; }); K.joy.rotation.z = -(SH.btOut || 0) * 0.45;
+  if (GAME.view !== 'bridge') return;
+  K.tA += dt; K.tB += dt; K.tC += dt; K.sweep = (K.sweep + dt * 2.5) % (Math.PI * 2);
+  if (K.tC > 2) { K.tC = 0; radarEchoes(K); }
+  if (K.tA > 0.125) { K.tA = 0; radarDraw(K); }
+  if (K.tB > 0.25) { K.tB = 0; connDraw(K); overDraw(K); if ((K.n = (K.n || 0) + 1) % 2 === 0 && NAV.chartImg) { chartPaint(K.ecdis.g, 256, 176, SH.x, SH.y, 3000, false); K.ecdis.t.needsUpdate = true; } }
+}
+const RADAR_NM = 2;
+// the radar's picture of the land: along each bearing out to its range, where the ground stands above the sea (the
+// near shore bright, the land behind it duller); head up
+function radarEchoes(K) {
+  const c = K.echo.getContext('2d'), R = 120, L = RADAR_NM * 1852, N = 64; c.clearRect(0, 0, 256, 256);
+  for (let b = 0; b < 360; b += 2) {
+    const a = b * DEG, ba = SH.psi + a, sa = Math.sin(a), ca = Math.cos(a); let first = true;
+    for (let r = 1; r <= N; r++) { const d = r * L / N, h = groundAt(SH.x + Math.sin(ba) * d, SH.y + Math.cos(ba) * d); if (h < 0.4) { first = true; continue; }
+      c.fillStyle = first ? 'rgba(120,255,150,0.95)' : 'rgba(70,200,100,0.45)'; c.fillRect(128 + sa * r * R / N - 1.6, 128 - ca * r * R / N - 1.6, 3.2, 3.2); first = false; }
+  }
+}
+function radarDraw(K) {
+  const g = K.radar.g, R = 120; g.fillStyle = '#020604'; g.fillRect(0, 0, 256, 256);
+  g.save(); g.beginPath(); g.arc(128, 128, R, 0, 7); g.clip(); g.fillStyle = '#04120a'; g.fillRect(0, 0, 256, 256); g.drawImage(K.echo, 0, 0);
+  for (let k = 0; k < 16; k++) { const a = K.sweep - k * 0.045; g.strokeStyle = `rgba(90,255,130,${0.32 * (1 - k / 16)})`; g.lineWidth = 3; g.beginPath(); g.moveTo(128, 128); g.lineTo(128 + Math.sin(a) * R, 128 - Math.cos(a) * R); g.stroke(); }
+  g.restore();
+  g.strokeStyle = 'rgba(80,200,110,0.35)'; g.lineWidth = 1; for (const f of [1 / 3, 2 / 3, 1]) { g.beginPath(); g.arc(128, 128, R * f, 0, 7); g.stroke(); }
+  g.strokeStyle = 'rgba(200,255,210,0.8)'; g.beginPath(); g.moveTo(128, 128); g.lineTo(128, 128 - R); g.stroke();   // her heading line
+  g.fillStyle = '#7dffa0'; g.font = '12px monospace'; g.fillText(`${RADAR_NM} nm  H UP`, 8, 16); g.fillText(fmt3(SH.psi / DEG) + '°', 200, 16);
+  K.radar.t.needsUpdate = true;
+}
+function connDraw(K) {
+  const g = K.conn.g, sp = Math.sin(SH.psi), cp = Math.cos(SH.psi), vx = SH.u * sp + SH.v * cp, vy = SH.u * cp - SH.v * sp, sog = Math.hypot(vx, vy) / KN, rot = SH.r / DEG * 60, rd = SH.rudder / DEG, depth = Math.max(0, -groundAt(SH.x, SH.y));
+  g.fillStyle = '#05080b'; g.fillRect(0, 0, 256, 176); g.font = '13px monospace'; g.fillStyle = '#7f96a6';
+  const rows = [['HDG', fmt3(SH.psi / DEG) + '°'], ['SOG', sog.toFixed(1) + ' kn'], ['ROT', Math.abs(rot).toFixed(0) + (rot > 0.5 ? ' S' : rot < -0.5 ? ' P' : '') + ' °/min'], ['RUDDER', Math.abs(rd).toFixed(0) + (rd > 0.5 ? ' S' : rd < -0.5 ? ' P' : '')],
+    ['PITCH', SH.pitch.map(p => Math.round(p * 100)).join(' / ') + ' %'], ['WIND', `${POINTS[+$('sWdir').value]} ${SEA.windKn.toFixed(0)} kn`], ['DEPTH', depth > 150 ? '150+ m' : depth.toFixed(0) + ' m'], ['AUTOPILOT', SH.ap.on ? fmt3(SH.ap.set) + '°' : 'OFF']];
+  rows.forEach(([k, v], i) => { const y = 20 + i * 20; g.fillStyle = '#7f96a6'; g.fillText(k, 10, y); g.fillStyle = k === 'DEPTH' && depth < 8 ? '#ff6a4a' : '#e9c46a'; g.fillText(v, 120, y); });
+  K.conn.t.needsUpdate = true;
+}
+function overDraw(K) {
+  const g = K.over.g, W = 768, H = 96, n = 6, w = W / n; g.fillStyle = '#0a0d10'; g.fillRect(0, 0, W, H);
+  const dial = (i, label, a, txt) => { const cx = w * i + w / 2, cy = 56, r = 30; g.strokeStyle = '#3d4a52'; g.lineWidth = 2; g.beginPath(); g.arc(cx, cy, r, Math.PI, 0); g.stroke();
+    if (a !== null) { g.strokeStyle = '#f0f3f4'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r); g.stroke(); }
+    g.fillStyle = '#8fa2ae'; g.font = '13px monospace'; g.textAlign = 'center'; g.fillText(label, cx, 16); g.fillStyle = '#e9c46a'; g.font = '15px monospace'; if (txt) g.fillText(txt, cx, 86); g.textAlign = 'left'; };
+  const rd = SH.rudder / DEG, rot = SH.r / DEG * 60, sog = Math.hypot(SH.u, SH.v) / KN, wr = wrap180(SEA.windFrom - SH.psi / DEG), t = SH.t + 9 * 3600;
+  dial(0, 'RUDDER', clamp(rd / 35, -1, 1) * Math.PI / 2, Math.abs(rd).toFixed(0) + (rd > 0.5 ? ' S' : rd < -0.5 ? ' P' : ''));
+  dial(1, 'HEADING', null, fmt3(SH.psi / DEG) + '°'); dial(2, 'ROT °/min', clamp(rot / 60, -1, 1) * Math.PI / 2, Math.abs(rot).toFixed(0));
+  dial(3, 'SPEED kn', null, sog.toFixed(1)); dial(4, 'WIND (rel)', clamp(wr / 180, -1, 1) * Math.PI / 2, SEA.windKn.toFixed(0) + ' kn');
+  dial(5, 'TIME', ((t / 3600) % 12) / 12 * Math.PI * 2 - Math.PI, `${String(Math.floor(t / 3600) % 24).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`);
+  K.over.t.needsUpdate = true;
+}
 function glassStep(dt) {
-  const B = SHIP.bridge, n = SPRAY.bowN || 0, d = Math.max(0, n - (GAME.sprayN0 === undefined ? n : GAME.sprayN0)); GAME.sprayN0 = n;
-  GAME.wet = clamp((GAME.wet || 0) + d * 0.0004 + smooth(30, 60, SEA.windKn) * 0.03 * dt - 0.012 * dt, 0, 1);
-  B.dropM.opacity = Math.min(1, GAME.wet * 1.4);   // the wipers stay parked
+  const B = SHIP.bridge;
+  // wetted by the spray that actually reaches the glass (glassHit), and by a gale's blown spume; drying slowly
+  GAME.wet = clamp((GAME.wet || 0) + (GAME.glassN || 0) * 0.004 + smooth(30, 60, SEA.windKn) * 0.03 * dt - 0.012 * dt, 0, 1); GAME.glassN = 0;
+  B.dropM.opacity = Math.min(1, GAME.wet * 1.4); B.splatStep(dt);   // the wipers stay parked
 }
 // ---------- the sound: her engines, the sea along her side, the wind, her horn ----------
 function audioInit() {
@@ -387,9 +449,9 @@ function frame(now) {
     shipPose(SHIP);   // posed at once, so the spray and the wake below start from where she is now
     if (SH.slamT > (GAME.slamSeen || -99)) { GAME.slamSeen = SH.slamT; alarmJolt(SH.slamV * 0.45); if (GAME.warp <= 4) slamSound(SH.slamV); if (SH.slamV > 4.5 && (!GAME.slamTold || SH.t - GAME.slamTold > 60)) { GAME.slamTold = SH.t; uiLog(`She slammed: the bow came down at ${SH.slamV.toFixed(1)} m/s. Ease her, or take the sea at an angle.`, 'warn'); } }
     alarmsUpdate(rdt * GAME.warp, SHIP.deck, GAME.view); doorsStep(span); portStep(span);
-    wakeStep(); sprayStep(Math.min(rdt * GAME.warp, 0.1));
+    wakeStep(); sprayStep(Math.min(rdt * GAME.warp, 0.1)); exhaustStep(Math.min(rdt * GAME.warp, 0.1));
   }
-  shipPose(SHIP); SHIP.doors.pose(DOOR.v, DOOR.r, DOOR.s); cameraStep(rdt); glassStep(GAME.running ? rdt * GAME.warp : 0);
+  shipPose(SHIP); SHIP.doors.pose(DOOR.v, DOOR.r, DOOR.s); cameraStep(rdt); glassStep(GAME.running ? rdt * GAME.warp : 0); bridgeStep(rdt);
   if (WORLD.ready) {
     GAME.wAcc = (GAME.wAcc || 0) + rdt; if (GAME.wAcc > 0.4) { GAME.wAcc = 0; worldUpdate(SH.x, SH.y); }
     depthWindowUpdate(SH.x, SH.y); marksUpdate(SH.t, LIGHT.mode !== 'day'); labelsUpdate();

@@ -256,7 +256,7 @@ function buildWheelhouse(motion) {
   // a strip along the inside of the front, set in from the glass by d
   const along = (y, h, dep, d, c, xr = hw, n = 10) => { for (let i = 0; i < n; i++) { const xa = -xr + 2 * xr * i / n, xb = xa + 2 * xr / n, za = fz(xa) + d, zb = fz(xb) + d;
     const m = ins(Math.hypot(xb - xa, zb - za) + 0.02, h, dep, c, (xa + xb) / 2, y, (za + zb) / 2); m.rotation.y = -Math.atan2(zb - za, xb - xa); } };
-  ins(hw * 2, 0.04, 7.5, 0x4a4f53, 0, y0 + 0.02, zf + 5.05); along(y0 + 0.02, 0.04, 1.4, 0.7, 0x4a4f53);                     // the deck
+  ins(hw * 2, 0.04, 7.5, 0x2e363c, 0, y0 + 0.02, zf + 5.05); along(y0 + 0.02, 0.04, 1.4, 0.7, 0x2e363c);                     // the deck: dark linoleum
   ins(hw * 2, 0.04, 7.5, 0xc9cdcf, 0, y0 + H - 0.14, zf + 5.05); along(y0 + H - 0.14, 0.04, 1.4, 0.7, 0xc9cdcf);           // the deckhead
   along(y0 + 0.44, 0.88, 0.9, 0.55, 0x2c3236, hw - 0.4); along(y0 + 0.9, 0.06, 1.0, 0.57, 0x3d454b, hw - 0.4);              // the console
   // the window frames and mullions: black, as a bridge's are, so as not to glare
@@ -264,7 +264,6 @@ function buildWheelhouse(motion) {
   for (const x of [-6.58, -4.7, -2.82, -0.94, 0.94, 2.82, 4.7, 6.58]) ins(0.11, 1.65, 0.1, 0x1d2225, x, y0 + 1.775, fz(x) + 0.1);   // mullions
   for (const sx of [-1, 1]) { ins(0.1, 0.95, 7.4, 0xc9cdcf, sx * hw, y0 + 0.475, zf + 5.1); ins(0.1, 0.35, 7.4, 0xc9cdcf, sx * hw, y0 + H - 0.3, zf + 5.1); ins(0.1, H, 0.3, 0xc9cdcf, sx * hw, y0 + H / 2, zf + 8.7); }
   ins(hw * 2, H, 0.1, 0xc9cdcf, 0, y0 + H / 2, zf + 8.85);                                                                    // the after bulkhead
-  for (const x of [-3.6, -1.6, 1.6, 3.6]) { const sc = ins(0.5, 0.32, 0.04, 0x0d2230, x, y0 + 1.02, fz(x) + 0.9); sc.rotation.x = -0.9; }   // radar and chart screens
   ins(0.55, 1.0, 0.5, 0x2c3236, 0, y0 + 0.5, zf + 2.05);   // the steering stand
   const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.025, 6, 20), new THREE.MeshBasicMaterial({ color: 0x15191c })); wheel.position.set(0, y0 + 1.12, zf + 1.75); wheel.rotation.x = -0.9; g.add(wheel);
   // ---- the glass, seen from inside: a faint grey-green tint, the smoked sun screens drawn down over the head of each pane,
@@ -308,7 +307,61 @@ function buildWheelhouse(motion) {
       const x1 = s * 6.58, z1 = fz(6.58) + 0.1, x2 = s * xs, z2 = za, L = Math.hypot(x2 - x1, z2 - z1), post = ins(L + 0.12, 1.9, 0.12, 0x1d2225, (x1 + x2) / 2, y0 + 1.8, (z1 + z2) / 2);
       post.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
     } }
-  return { group: g, wheel, dropM, wipers, arc: ARC };
+  // spray striking the glass: a burst where it hits, running down the pane and fading (a pool of them, reused)
+  const splT = paintTex(128, 128, (c, w, h) => {
+    const rr = mulberry(9), cx = w / 2, cy = h * 0.42;
+    for (let k = 0; k < 9; k++) {   // the sheet: overlapping blobs, bright at their middles, dark at their rims (water bends the light)
+      const x = cx + (rr() - 0.5) * w * 0.3, y = cy + (rr() - 0.5) * h * 0.24, r = w * (0.08 + rr() * 0.12), gd = c.createRadialGradient(x - r * 0.25, y - r * 0.25, 1, x, y, r);
+      gd.addColorStop(0, 'rgba(236,244,247,0.45)'); gd.addColorStop(0.7, 'rgba(170,188,195,0.22)'); gd.addColorStop(0.95, 'rgba(20,30,36,0.35)'); gd.addColorStop(1, 'rgba(20,30,36,0)');
+      c.fillStyle = gd; c.beginPath(); c.ellipse(x, y, r, r * (0.7 + rr() * 0.5), rr() * 3, 0, 7); c.fill(); }
+    for (let k = 0; k < 16; k++) { const a = rr() * 7, d = w * (0.2 + rr() * 0.18), r = 1.5 + rr() * 3.5, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d * 0.8;   // drops flung off its edge
+      const gd = c.createRadialGradient(x, y, 0, x, y, r); gd.addColorStop(0, 'rgba(236,244,247,0.55)'); gd.addColorStop(0.8, 'rgba(25,35,40,0.35)'); gd.addColorStop(1, 'rgba(25,35,40,0)'); c.fillStyle = gd; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+    for (let k = 0; k < 5; k++) { const x = cx + (rr() - 0.5) * w * 0.34, w2 = 2 + rr() * 3, gr = c.createLinearGradient(0, cy, 0, h); gr.addColorStop(0, 'rgba(215,228,233,0.35)'); gr.addColorStop(1, 'rgba(215,228,233,0)'); c.fillStyle = gr; c.fillRect(x, cy, w2, h * (0.3 + rr() * 0.28)); } });   // runs down from it
+  const splats = []; for (let k = 0; k < 40; k++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: splT, transparent: true, depthWrite: false, opacity: 0, fog: false, side: THREE.DoubleSide })); m.visible = false; m.renderOrder = 4; g.add(m); splats.push({ m, t: 9 }); }
+  let sk = 0;
+  const splat = (x, y, size) => {
+    const S = splats[sk]; sk = (sk + 1) % splats.length; const za = fz(x - 0.05), zb = fz(x + 0.05);
+    S.m.position.set(x, y, fz(x) + 0.06); S.m.rotation.set(0, -Math.atan2(zb - za, 0.1), Math.random() * 6.28); S.t = 0; S.s = clamp(0.25 + size * 0.22, 0.25, 0.9); S.m.visible = true;
+  };
+  const splatStep = (dt) => { for (const S of splats) { if (S.t > 3.2) { if (S.m.visible) S.m.visible = false; continue; } S.t += dt;
+    const k = S.s * (0.55 + 0.45 * Math.min(1, S.t / 0.08)); S.m.scale.set(k, k * (1 + 0.5 * smooth(0.3, 3, S.t)), 1); S.m.material.opacity = 0.9 * (1 - smooth(0.25, 3.0, S.t));
+    if (S.t > 0.3) S.m.position.y -= 0.06 * dt; } };
+  const kit = buildBridgeKit(g, ins, y0, zf, hw, H, fz);
+  return { group: g, wheel, dropM, wipers, arc: ARC, splat, splatStep, kit };
+}
+// ---- what fills a ferry's wheelhouse: the screens on the console (two radars, the chart, the conning display), the
+// instruments hung from the deckhead over the windows, the pitch levers and the thruster's joystick by the helm, two
+// pilot chairs, the chart table aft under its lamp, a door in the after bulkhead, the lights in the deckhead
+function buildBridgeKit(g, ins, y0, zf, hw, H, fz) {
+  const canvasTex = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return { c, g: c.getContext('2d'), t }; };
+  // a screen, and its bezel set just behind it along the way it faces (so the frame never covers the picture)
+  const screen = (T, w, h, x, y, z, tilt) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: T.t, toneMapped: false })); m.position.set(x, y, z); m.rotation.x = tilt; g.add(m);
+    const ny = -Math.sin(tilt), nz = Math.cos(tilt), b = ins(w + 0.06, h + 0.06, 0.04, 0x14181b, x - 0 * ny, y - ny * 0.03, z - nz * 0.03); b.rotation.x = tilt; return m; };
+  const radar = canvasTex(256, 256), ecdis = canvasTex(256, 176), conn = canvasTex(256, 176), over = canvasTex(768, 96);
+  // the screens, set into the console's sloping face, tilted up to the eye
+  for (const [T, x, w, h] of [[radar, -3.3, 0.6, 0.6], [ecdis, -1.75, 0.68, 0.47], [conn, 1.75, 0.68, 0.47], [radar, 3.3, 0.6, 0.6]]) screen(T, w, h, x, y0 + 1.12, fz(x) + 0.95, -0.75);
+  // the instruments over the windows, angled down to the helm
+  { screen(over, 3.9, 0.36, 0, y0 + H - 0.36, fz(0) + 1.0, 0.5); ins(4.0, 0.08, 0.34, 0x1d2225, 0, y0 + H - 0.16, fz(0) + 0.95); }   // above the windows' heads, not in front of them
+  // the pitch levers (port, starboard) and the bow thruster's joystick, on the console in front of the helm
+  const levers = [-1, 1].map(s => { const p = new THREE.Group(); p.position.set(0.55 + s * 0.09, y0 + 0.93, fz(0.55) + 1.15); g.add(p);
+    const h = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.26, 0.035), new THREE.MeshBasicMaterial({ color: 0x8a9296 })); h.position.y = 0.13; p.add(h);
+    const k = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), new THREE.MeshBasicMaterial({ color: s < 0 ? 0xb01e1e : 0x1e8a3a })); k.position.y = 0.27; p.add(k); return p; });
+  ins(0.32, 0.05, 0.24, 0x23292c, 0.55, y0 + 0.92, fz(0.55) + 1.15);
+  const joy = new THREE.Group(); joy.position.set(1.05, y0 + 0.93, fz(1.05) + 1.15); g.add(joy);
+  { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.16, 8), new THREE.MeshBasicMaterial({ color: 0x2a2f33 })); h.position.y = 0.08; joy.add(h); const k = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), new THREE.MeshBasicMaterial({ color: 0x3a4146 })); k.position.y = 0.17; joy.add(k); }
+  ins(0.14, 0.04, 0.14, 0x23292c, 1.05, y0 + 0.92, fz(1.05) + 1.15);
+  // two pilot chairs on their pedestals, and the chart table aft with its lamp and the chart on it
+  for (const [x, z] of [[1.6, zf + 2.4], [-2.7, zf + 2.4]]) {
+    ins(0.12, 0.62, 0.12, 0x23292c, x, y0 + 0.31, z, false); ins(0.42, 0.06, 0.42, 0x23292c, x, y0 + 0.04, z, false);
+    ins(0.56, 0.12, 0.52, 0x30353b, x, y0 + 0.68, z, false); ins(0.54, 0.62, 0.1, 0x30353b, x, y0 + 1.05, z + 0.24, false);
+    for (const s of [-1, 1]) ins(0.06, 0.06, 0.42, 0x23292c, x + s * 0.3, y0 + 0.88, z + 0.02, false);
+  }
+  const tz = zf + 7.7; ins(1.7, 0.9, 0.95, 0x4f565c, -4.6, y0 + 0.45, tz, false); ins(1.74, 0.04, 0.99, 0x2a2f33, -4.6, y0 + 0.92, tz, false);
+  ins(1.3, 0.005, 0.8, 0xd9d3bb, -4.6, y0 + 0.945, tz);
+  ins(0.025, 0.5, 0.025, 0x2a2f33, -5.3, y0 + 1.2, tz - 0.35); { const sh = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.12, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x1c2124, side: THREE.DoubleSide })); sh.position.set(-5.15, y0 + 1.42, tz - 0.3); sh.rotation.z = -0.5; g.add(sh); }
+  ins(0.9, 2.05, 0.05, 0x8d9396, 2.6, y0 + 1.04, zf + 8.79); ins(0.05, 0.05, 0.12, 0x3a4044, 2.25, y0 + 1.05, zf + 8.75);   // the door aft, and its handle
+  for (let k = 0; k < 6; k++) ins(0.62, 0.02, 0.16, 0xe6ecee, -3.75 + (k % 3) * 3.75, y0 + H - 0.165, zf + 3.4 + Math.floor(k / 3) * 3.2);   // lights in the deckhead
+  return { radar, ecdis, conn, over, levers, joy, echo: (() => { const c = document.createElement('canvas'); c.width = c.height = 256; return c; })(), sweep: 0, tA: 9, tB: 9, tC: 99 };
 }
 // ---- her lights: masthead lights on the radar mast and the funnel's mast, sidelights at the bridge wings, the sternlight; shown from dusk
 function buildNavLights(motion) {

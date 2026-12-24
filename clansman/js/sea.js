@@ -60,7 +60,7 @@ function seaH(x, z, t) {
 const WATER_HALF = 1800, WATER_NTH = 256, WATER_G = 1.05, WATER_R0 = 0.6;
 const WATER_U = {
   uOrg: { value: new THREE.Vector2() }, uTr: { value: Array.from({ length: NT }, () => new THREE.Vector4()) }, uTrP: { value: new Float32Array(NT) }, uTrW: { value: new Float32Array(NT) },
-  uTrK: { value: new Array(NT).fill(0) }, uSigW: { value: 1 }, uWhM: { value: 0 }, uWind: { value: new THREE.Vector2(0, 1) }, uWhQ: { value: new THREE.Vector4() }, uWhL: { value: new THREE.Vector4() },
+  uTrK: { value: new Array(NT).fill(0) }, uSigW: { value: 1 }, uWhM: { value: 0 }, uLanes: { value: 0 }, uWind: { value: new THREE.Vector2(0, 1) }, uWhQ: { value: new THREE.Vector4() }, uWhL: { value: new THREE.Vector4() },
   uChopQ: { value: new THREE.Vector4() }, uChopA: { value: 0.1 }, uNoise: { value: NOISE_TEX }, uCamL: { value: new THREE.Vector3() },
   uDeep: { value: new THREE.Color(0x0f2b36) }, uFog: { value: SKY }, uSkyTop: { value: SKY_TOP }, uSun: { value: SUN_DIR }, uSpec: { value: LIGHT.spec }, uSheen: LIGHT.sheen,
   uFogNear: { value: 1500 }, uFogFar: { value: 16000 }, uGeo: { value: 1 },
@@ -109,7 +109,7 @@ function waterMaterial(near) {
       void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); wp.y += seaY(position.xz); wp.xz += seaXZ(position.xz);
         vL = vec3(position.x, wp.y, position.z); gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: SEA_MAP_GLSL + `uniform vec2 uOrg; uniform vec3 uShallow; uniform vec4 uTr[${NT}]; uniform float uTrP[${NT}]; uniform float uTrW[${NT}]; uniform float uTrK[${NT}]; uniform float uTrQ[${NT}]; uniform float uSigW;
-      uniform float uStorm; uniform vec4 uStreakQ; uniform float uSwellH; uniform float uSurfP; uniform float uWhM; uniform vec2 uWind;
+      uniform float uStorm; uniform float uLanes; uniform vec4 uStreakQ; uniform float uSwellH; uniform float uSurfP; uniform float uWhM; uniform vec2 uWind;
       uniform vec4 uWhQ; uniform vec4 uWhL; uniform vec4 uChopQ; uniform float uChopA; uniform vec3 uCamL; uniform vec3 uDeep; uniform vec3 uFog; uniform vec3 uSkyTop; uniform vec3 uSun;
       uniform vec3 uSpec; uniform float uSheen; uniform float uFogNear; uniform float uFogFar; uniform vec4 uShip; uniform vec3 uHull; uniform float uSpd; uniform float uKelLen;
       varying vec3 vL;
@@ -158,6 +158,11 @@ function waterMaterial(near) {
         col = mix(col, sky * 0.9, clamp(fres * 0.8, 0.0, 0.72));
         vec3 H = normalize(V + uSun); float nh = max(dot(n, H), 0.0);
         col += uSpec * pow(nh, 140.0) + uSpec * uSheen * pow(nh, 9.0);
+        // light through the tops of the seas: looking towards the sun, a steep crest shows green-blue where it is thin
+        // enough to let the light through (the wind sea's crests most, the swell's a little), by day and near at hand
+        { float crest = smoothstep(0.6, 1.8, ce) * shw + 0.5 * smoothstep(0.5, 1.4, cs / max(0.2, uSwellH * 0.35 * sh.y));
+          float thin = pow(1.0 - max(dot(n, V), 0.0), 2.0), back = clamp(dot(-V, uSun) * 0.5 + 0.5, 0.0, 1.0);
+          col += vec3(0.02, 0.16, 0.13) * crest * (0.35 + 0.65 * thin) * (0.25 + 0.75 * back * back) * smoothstep(-0.05, 0.25, uSun.y) * (1.0 - smoothstep(600.0, 3500.0, dist)); }
         // White horses: a crest of the wind sea high enough breaks where a pattern running with the waves says so, bright
         // on the face it is falling down; the foam it leaves lies where it stood a moment ago, thinning to lace. Far off,
         // where a cap is finer than the pixel, their share whitens the sea instead.
@@ -179,7 +184,8 @@ function waterMaterial(near) {
           }
           // From a gale up the foam is blown in streaks along the wind, long and narrow, more of it the harder it blows,
           // until in a storm the sea is white with it (Beaufort's own words for forces 8 to 12)
-          if (uStorm > 0.0) {
+          // below a gale, from a fresh breeze, the same lines are wind lanes: few, faint and thin
+          if (uStorm > 0.0 || uLanes > 0.0) {
             vec2 sp = wq3 + uStreakQ.xy, sw = vec2(dot(sp, uWind), dot(sp, vec2(-uWind.y, uWind.x)));
             // each streak a thin line where a noise taken across the wind passes its middle; the lines wander, part and
             // join, and break along their length. Where a line is finer than the pixel its share of the sea is drawn instead.
@@ -190,7 +196,7 @@ function waterMaterial(near) {
             float w1 = (0.006 + 0.03 * uStorm) * wv, w2 = (0.004 + 0.022 * uStorm) * wv, k1 = fwidth(r1) + 1e-4, k2 = fwidth(r2) + 1e-4;
             float l1 = mix(1.0 - smoothstep(w1 - k1, w1 + k1, r1), w1 * 3.2, smoothstep(w1 * 0.6, w1 * 3.0, k1));
             float l2 = mix(1.0 - smoothstep(w2 - k2, w2 + k2, r2), w2 * 3.2, smoothstep(w2 * 0.6, w2 * 3.0, k2));
-            float streak = max(l1, l2 * 0.75) * brk * lace * (0.6 + 0.4 * uStorm) * shw;
+            float streak = max(l1, l2 * 0.75) * brk * lace * (uStorm > 0.0 ? 0.6 + 0.4 * uStorm : 0.32 * uLanes) * shw;
             // from Force 10 the old foam lies in great patches drawn out along the wind, lacy at the edges, until at the top of
             // the scale it covers nearly all
             float pa = vnoise(vec2(sw.x * 0.011, y * 0.045) + 11.0) * 0.65 + vnoise(vec2(sw.x * 0.035, y * 0.15) + 4.0) * 0.35;
@@ -260,7 +266,7 @@ function waterUpdate(ox, oz, t, tide = 0) {
   U.uWhQ.value.set(...dr(0.05, 0.6 * cp), ...dr(0.13, 0.6 * cp)); U.uWhL.value.set(-tx * fo * t % 25600, -tz * fo * t % 25600, 0, 0);
   U.uChopQ.value.set(...dr(0.35, 0.6 + 0.08 * Uw), ...dr(1.1, 0.4 + 0.05 * Uw));
   SEA.trains.forEach((c, i) => { U.uTrQ.value[i] = c.q || 0; });
-  U.uStorm.value = smooth(30, 64, kn); U.uSwellH.value = SEA.swellH;
+  U.uStorm.value = smooth(30, 64, kn); U.uLanes.value = smooth(14, 30, kn); U.uSwellH.value = SEA.swellH;
   // the streaks drift downwind at a twentieth of the wind's speed; the offsets wrapped at the noise's own repeat, turned as the streaks are
   U.uStreakQ.value.set(-tx * 0.05 * Uw * t % 21000, -tz * 0.05 * Uw * t % 21000, 0, 0);   // the streaks drift downwind at a twentieth of the wind
   U.uCamL.value.set(camera.position.x - ox, camera.position.y - tide, camera.position.z - oz);

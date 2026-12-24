@@ -1,4 +1,4 @@
-// Car alarms on the car deck, as on the Loch Ranza: a shock sensor in most, a tilt sensor in about half, each as touchy
+// Car alarms on the car deck (each sounding its car's own horn, in bursts: no sirens), as on the Loch Ranza: a shock sensor in most, a tilt sensor in about half, each as touchy
 // as its own. A shock sensor feels a knock, not the slow rise and fall of a seaway however big (that is the tilt
 // sensor's business); set a minute after she sails (the drivers having locked up and gone up to the lounges), noting how the
 // car lay then. A slam, a heavy roll or a hard knock alongside sets the touchy ones off: 25 seconds of noise, the
@@ -13,7 +13,7 @@ function alarmsInit(seed = 5) {
   // and those are the ones heard on a rough crossing; the rest wake only to a heavy slam, a bad landing or the ground.
   for (const c of CARS) { const touchy = rnd() < 0.1; if (c.alarm && c.alarm.snd) alarmStop(c.alarm);
     c.alarm = { has: !c.big && !c.gone && rnd() < 0.85, touchy, tilt: rnd() < (touchy ? 0.7 : 0.4), tiltLim: (touchy ? 3 + rnd() * 3 : 10 + rnd() * 8) * DEG, shock: touchy ? 0.9 + rnd() * 0.7 : 3.4 + rnd() * 2,
-      kind: Math.floor(rnd() * ALARM_SOUNDS.length), armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null, chirpT: -99 }; }
+      kind: ALARM_SOUNDS.indexOf('horn'), hornF: 360 + rnd() * 150, hornGap: 1.15 + rnd() * 0.25, hornRate: 1.1 + rnd() * 0.8, armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null, chirpT: -99 }; }
   AL.armAt = SH.t + 45;
 }
 function alarmJolt(g) { if (g > 0.25) AL.jolts.push(g); }
@@ -53,21 +53,21 @@ function alarmLevel(c, listen) {
   _alv.set(c.x, c.y + 0.8, c.z); SHIP.motion.localToWorld(_alv); const d = _alv.distanceTo(camera.position), n = Math.sqrt(Math.max(1, AL.ringing));
   return (listen === 'carDeck' ? 0.08 / (1 + Math.max(0, d - 4) / 14) : 0.004 / (1 + d / 60)) / n;
 }
-function alarmVoice(kind) {
+function alarmVoice(kind, L = {}) {
   const ctx = AU.ctx, o = ctx.createOscillator(), lfo = ctx.createOscillator(), dep = ctx.createGain(), gate = ctx.createGain(), out = ctx.createGain(), lp = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
   lp.type = 'lowpass'; lp.frequency.value = 6000; out.gain.value = 0; const extra = [];
   if (kind === 'sweep') { o.type = 'square'; o.frequency.value = 1050; lfo.type = 'triangle'; lfo.frequency.value = 0.9; dep.gain.value = 450; gate.gain.value = 1; }
   else if (kind === 'whoop') { o.type = 'sawtooth'; o.frequency.value = 1000; lfo.type = 'sawtooth'; lfo.frequency.value = 1.6; dep.gain.value = 500; gate.gain.value = 1; }
   else if (kind === 'two-tone') { o.type = 'square'; o.frequency.value = 1100; lfo.type = 'square'; lfo.frequency.value = 2.2; dep.gain.value = 170; gate.gain.value = 1; }
-  else { o.type = 'sawtooth'; o.frequency.value = 405; const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 505; o2.connect(gate); o2.start(); extra.push(o2);
-    lfo.type = 'square'; lfo.frequency.value = 1.4; dep.gain.value = 0; gate.gain.value = 0.5; const g2 = ctx.createGain(); g2.gain.value = 0.5; lfo.connect(g2); g2.connect(gate.gain); extra.push(g2); lp.frequency.value = 2400; }
+  else { const f = L.hornF || 405; o.type = 'sawtooth'; o.frequency.value = f; const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = f * (L.hornGap || 1.25); o2.connect(gate); o2.start(); extra.push(o2);
+    lfo.type = 'square'; lfo.frequency.value = L.hornRate || 1.4; dep.gain.value = 0; gate.gain.value = 0.5; const g2 = ctx.createGain(); g2.gain.value = 0.5; lfo.connect(g2); g2.connect(gate.gain); extra.push(g2); lp.frequency.value = 2400; }
   lfo.connect(dep); dep.connect(o.frequency); o.connect(gate); gate.connect(lp); lp.connect(out);
   // the car deck's echo: the same signal again a little later and lower, the steel box ringing
   const dl = ctx.createDelay(0.5), dg = ctx.createGain(); dl.delayTime.value = 0.09; dg.gain.value = 0.35; lp.connect(dl); dl.connect(dg); dg.connect(out);
   if (pan) { out.connect(pan); pan.connect(AU.master); } else out.connect(AU.master);
   o.start(); lfo.start(); return { o, lfo, out, lp, pan, extra };
 }
-function alarmStart(L) { if (!AU.ctx) return; try { L.snd = alarmVoice(ALARM_SOUNDS[L.kind]); } catch (e) { L.snd = null; } }
+function alarmStart(L) { if (!AU.ctx) return; try { L.snd = alarmVoice(ALARM_SOUNDS[L.kind], L); } catch (e) { L.snd = null; } }
 function alarmStop(L) { const v = L.snd; L.snd = null; if (!v) return; v.out.gain.setTargetAtTime(0, AU.ctx.currentTime, 0.05);
   setTimeout(() => { try { v.o.stop(); v.lfo.stop(); v.extra.forEach(x => x.stop && x.stop()); v.out.disconnect(); } catch (e) { } }, 400); }
 function alarmChirp(c, listen) {

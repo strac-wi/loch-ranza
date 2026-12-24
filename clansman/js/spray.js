@@ -44,18 +44,27 @@ function sprayBow(dt) {
   const M = SHIP.motion;   // posed (and its matrices brought up to date) by shipPose
   const sp = Math.sin(SH.psi), cp = Math.cos(SH.psi), vx = SH.u * sp, vz = -SH.u * cp, rnd = Math.random;
   for (let k = 0; k < n; k++) {
-    const side = rnd() < 0.5 ? -1 : 1, zl = -44 + rnd() * 9, xl = side * (hullHB(zl, 1) + 0.3) * (0.4 + 0.6 * rnd());
-    _sv.set(xl, 0.5 + rnd() * 2.5, zl).applyMatrix4(M.matrixWorld);
+    const side = rnd() < 0.5 ? -1 : 1, zl = -44 + rnd() * 9, yl = 0.5 + rnd() * 2.5, xl = side * (hullHB(zl, yl) + 0.3 + rnd() * 0.8);   // at her plating, outside it
+    _sv.set(xl, yl, zl).applyMatrix4(M.matrixWorld);
     const out = (2 + rnd() * 6) * (0.4 + spd / 10), lift = up * (0.5 + rnd() * 0.8), fwd = rnd() * 3;
     // thrown out sideways and up and a little ahead, on top of her own way
     const ox = side * cp, oz = side * sp;   // her starboard in three.js's axes is (cos psi, 0, sin psi)
     sprayEmit(_sv.x, _sv.y, _sv.z, vx + ox * out + sp * fwd, lift, vz + oz * out - cp * fwd, 1.6 + rnd() * 1.8, 0.4 + rnd() * rnd() * 2.4, _sv.y - 4, 0.8 + rnd() * 1.6);
   }
+  // the sheet that goes up over her stem when she buries it hard: up off the forecastle, and the wind and her way carry
+  // it aft over the foredeck on to the wheelhouse front (in a big sea, the bridge windows take it)
+  const sheet = Math.round(n * (slam ? 0.32 : 0.12) * smooth(2.5, 6, SEA.Hs));
+  for (let k = 0; k < sheet; k++) {
+    const zl = -43.5 + rnd() * 5, xl = (rnd() - 0.5) * 2 * Math.min(3.2, hullHB(zl, 9) + 0.5);
+    _sv.set(xl, deckAt(zl) + 1.9 + rnd() * 1.5, zl).applyMatrix4(M.matrixWorld);
+    const lift = (slam ? 7 + SH.slamV * 1.8 : 5 + rate * 1.6) * (0.55 + rnd() * 0.7), lat = (rnd() - 0.5) * 3;
+    sprayEmit(_sv.x, _sv.y, _sv.z, vx + cp * lat, lift, vz + sp * lat, 1.4 + rnd() * 1.4, 0.35 + rnd() * rnd() * 1.6, _sv.y - 12, 1.2 + rnd() * 1.2);
+  }
   // and the mist it leaves: big soft clouds, slower to fall, that the wind takes aft along her and over her upperworks
   const mist = Math.round(n * (slam ? 0.22 : 0.08));
   for (let k = 0; k < mist; k++) {
-    const side = rnd() < 0.5 ? -1 : 1, zl = -44.5 + rnd() * 12, xl = side * hullHB(zl, 1) * rnd();
-    _sv.set(xl, 2 + rnd() * 4, zl).applyMatrix4(M.matrixWorld);
+    const side = rnd() < 0.5 ? -1 : 1, zl = -44.5 + rnd() * 12, yl = 2 + rnd() * 4, xl = side * (hullHB(zl, yl) + 0.5 + rnd() * 2.5);
+    _sv.set(xl, yl, zl).applyMatrix4(M.matrixWorld);
     const lift = up * (0.7 + rnd() * 0.9), ox = side * cp, oz = side * sp, out = 1 + rnd() * 4;
     sprayEmit(_sv.x, _sv.y, _sv.z, vx + ox * out, lift, vz + oz * out, 2.4 + rnd() * 2.2, 2.5 + rnd() * 4.5, _sv.y - 9, 0.35 + rnd() * 0.5);
   }
@@ -95,6 +104,28 @@ function sprayShore(dt) {
     for (let k = 0; k < m; k++) sprayEmit(x + (rnd() - 0.5) * 10, 0.5 + rnd(), -(y + (rnd() - 0.5) * 10), (rnd() - 0.5) * 4, up * (0.4 + rnd() * 0.8), (rnd() - 0.5) * 4, 1.8 + rnd() * 2.2, 0.8 + rnd() * 2.6, -1.5, 0.7);
   }
 }
+// a drop that reaches her stops there: on her deck, her sides and her upperworks, and none shows inside her (her car deck,
+// her accommodation, the wheelhouse). One striking the wheelhouse front at its windows bursts on the glass (glassHit).
+// Her solid, in her own frame: the hull below her deck, and the three tiers of her superstructure.
+const SPRAY_SOLID = [[C.DECK5, C.DECK6, C.ZF5, 38.2, C.W5], [C.DECK6, C.DECK7, C.ZF6, 36.0, C.W5], [C.DECK7, C.TOP, C.ZF7, 10.5, C.W7]];
+const _sm = new THREE.Matrix4();
+function sprayShip(S, i0, i1) {
+  const M = SHIP.motion; if (!M) return; _sm.copy(M.matrixWorld).invert(); const e = _sm.elements, P = S.pos, A = S.sa, cx = M.matrixWorld.elements[12], cz = M.matrixWorld.elements[14];
+  for (let i = i0; i < i1; i++) {
+    if (S.life[i] <= 0) continue;
+    const k = i * 3, X = P[k], Y = P[k + 1], Z = P[k + 2]; if (Math.abs(X - cx) > 75 || Math.abs(Z - cz) > 75 || Y > C.TOP + 1) continue;
+    const x = e[0] * X + e[4] * Y + e[8] * Z + e[12], y = e[1] * X + e[5] * Y + e[9] * Z + e[13], z = e[2] * X + e[6] * Y + e[10] * Z + e[14];
+    if (z < -46 || z > 50.5 || y < -3) continue;
+    let hit = false;
+    if (y < deckAt(z) && Math.abs(x) < hullHB(z, Math.max(0, y)) + 0.2) hit = true;   // on her deck or her side
+    else for (let t = 0; t < 3; t++) { const [y0, y1, zF, zA, hw] = SPRAY_SOLID[t];
+      if (y < y0 || y > y1 || Math.abs(x) > hw || z > zA || z < frontZ(zF, hw, x)) continue;
+      hit = true;
+      if (t === 2 && z - frontZ(zF, hw, x) < 2.5 && y > C.DECK7 + 0.95 && y < C.DECK7 + 2.6 && Math.abs(x) < 0.94 * hw && typeof glassHit === 'function') glassHit(x, y, S.size[i]);
+      break; }
+    if (hit) { S.life[i] = 0; A[i * 2 + 1] = 0; }
+  }
+}
 function sprayStep(dt) {
   sprayBow(dt); sprayCrests(dt); sprayShore(dt);
   const S = SPRAY, P = S.pos, V = S.vel, A = S.sa, U = SEA.windKn * KN, to = (SEA.windFrom + 180) * DEG, wx = Math.sin(to) * U, wz = -Math.cos(to) * U;
@@ -108,6 +139,7 @@ function sprayStep(dt) {
     if (P[k + 1] < S.floor[i]) { S.life[i] = 0; A[i * 2 + 1] = 0; continue; }
     const f = S.life[i] / S.max[i]; A[i * 2] = S.size[i] * (1 + 1.6 * (1 - f)); A[i * 2 + 1] = (S.size[i] < 2 ? 0.75 : 0.5) * Math.min(1, f * 2.5) * Math.min(1, (1 - f) * 15 + 0.3);
   }
+  sprayShip(S, 0, SPRAY_N);
   S.live = live; S.g.attributes.position.needsUpdate = true; S.g.attributes.aSA.needsUpdate = true;
   S.pts.material.uniforms.uH.value = renderer.getDrawingBufferSize(_s2).y; S.pts.material.uniforms.uLit.value = LIGHTS[LIGHT.mode].exp < 1 ? 0.55 + 0.45 * LIGHTS[LIGHT.mode].exp : 1;
 }
