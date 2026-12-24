@@ -68,6 +68,7 @@ const WATER_U = {
   uSeaMap: { value: null }, uSeaMapR: { value: new THREE.Vector4(0, 0, 1, 1) }, uHasMap: { value: 0 },
   uDep: { value: null }, uDepR: { value: new THREE.Vector4(0, 0, 1, 1) }, uDepOv: { value: null }, uDepOvR: { value: new THREE.Vector4(0, 0, 1, 1) },
   uShallow: { value: new THREE.Color(0x2f6a66) }, uTrQ: { value: new Float32Array(NT) }, uStorm: { value: 0 }, uStreakQ: { value: new THREE.Vector4() }, uSwellH: { value: 0 }, uSurfP: { value: 0 },
+  uRefl: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWaterY: { value: 0 },
   uShip: { value: new THREE.Vector4(0, 0, 0, 1) }, uHull: { value: new THREE.Vector3(7.9, 49.5, 0) }, uSpd: { value: 0 }, uKelLen: { value: 0 },
 };
 // the vertex part: the surface itself, shared by the water, the wake and the foam
@@ -111,6 +112,7 @@ function waterMaterial(near) {
     fragmentShader: SEA_MAP_GLSL + `uniform vec2 uOrg; uniform vec3 uShallow; uniform vec4 uTr[${NT}]; uniform float uTrP[${NT}]; uniform float uTrW[${NT}]; uniform float uTrK[${NT}]; uniform float uTrQ[${NT}]; uniform float uSigW;
       uniform float uStorm; uniform float uLanes; uniform vec4 uStreakQ; uniform float uSwellH; uniform float uSurfP; uniform float uWhM; uniform vec2 uWind;
       uniform vec4 uWhQ; uniform vec4 uWhL; uniform vec4 uChopQ; uniform float uChopA; uniform vec3 uCamL; uniform vec3 uDeep; uniform vec3 uFog; uniform vec3 uSkyTop; uniform vec3 uSun;
+      uniform sampler2D uRefl; uniform mat4 uReflMat; uniform float uReflOn; uniform float uWaterY;
       uniform vec3 uSpec; uniform float uSheen; uniform float uFogNear; uniform float uFogFar; uniform vec4 uShip; uniform vec3 uHull; uniform float uSpd; uniform float uKelLen;
       varying vec3 vL;
       ` + NOISE_GLSL + `
@@ -155,7 +157,19 @@ function waterMaterial(near) {
         vec3 V = normalize(uCamL - vL), R = reflect(-V, n);
         vec3 sky = mix(uFog, uSkyTop, smoothstep(0.0, 0.5, R.y));
         float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
-        col = mix(col, sky * 0.9, clamp(fres * 0.8, 0.0, 0.72));
+        float fmax = 0.72;
+        // HD: the mirror image of the scene, drawn each frame from a camera mirrored in the water, moved about by the slope
+        // of the surface and drawn out up and down where it is rough; the sky's gradient where it has nothing
+        if (uReflOn > 0.5) {
+          vec4 rp = uReflMat * vec4(l.x, uWaterY, l.y, 1.0);
+          if (rp.w > 0.0) {
+            vec2 ruv = clamp(rp.xy / rp.w + vec2(n.x, n.z) * 0.07, 0.001, 0.999);
+            float sm = 0.004 + 0.02 * clamp(length(n.xz) * 3.0, 0.0, 1.0);
+            sky = texture2D(uRefl, ruv).rgb * 0.4 + texture2D(uRefl, clamp(ruv + vec2(0.0, sm), 0.001, 0.999)).rgb * 0.3 + texture2D(uRefl, clamp(ruv - vec2(0.0, sm), 0.001, 0.999)).rgb * 0.3;
+            fmax = 0.86;
+          }
+        }
+        col = mix(col, sky * 0.9, clamp(fres * 0.8, 0.0, fmax));
         vec3 H = normalize(V + uSun); float nh = max(dot(n, H), 0.0);
         col += uSpec * pow(nh, 140.0) + uSpec * uSheen * pow(nh, 9.0);
         // light through the tops of the seas: looking towards the sun, a steep crest shows green-blue where it is thin
@@ -271,4 +285,56 @@ function waterUpdate(ox, oz, t, tide = 0) {
   U.uStreakQ.value.set(-tx * 0.05 * Uw * t % 21000, -tz * 0.05 * Uw * t % 21000, 0, 0);   // the streaks drift downwind at a twentieth of the wind
   U.uCamL.value.set(camera.position.x - ox, camera.position.y - tide, camera.position.z - oz);
   for (const m of [waterNearMat, waterFarMat]) { m.uniforms.uFogFar.value = scene.fog.far; m.uniforms.uFogNear.value = scene.fog.near; }
+}
+
+// HD reflections, as on the Loch Ranza's HD page: each frame the scene is drawn once more, smaller, from a camera mirrored in
+// the water, into a picture the water reads. An oblique near plane cuts off everything below the surface (Lengyel's method,
+// as three.js's Reflector does). Every frame, since a reflection a frame late jumps about at speed.
+const REFL = !HD ? null : (() => {
+  const rt = new THREE.WebGLRenderTarget(16, 16, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, generateMipmaps: false });
+  WATER_U.uRefl.value = rt.texture;
+  return { rt, cam: new THREE.PerspectiveCamera(), rot: new THREE.Matrix4(), cp: new THREE.Vector3(), pp: new THREE.Vector3(), look: new THREE.Vector3(), view: new THREE.Vector3(), tgt: new THREE.Vector3(),
+    n: new THREE.Vector3(0, 1, 0), org: new THREE.Matrix4(), plane: new THREE.Plane(), clip: new THREE.Vector4(), q: new THREE.Vector4(), size: new THREE.Vector2() };
+})();
+function hdReflect() {
+  if (!REFL) return;
+  const R = REFL, U = WATER_U, phone = Math.min(innerWidth, innerHeight) < 700;
+  renderer.getDrawingBufferSize(R.size);
+  const k = phone ? 0.28 : 0.5, w = Math.max(16, Math.round(R.size.x * k)), h = Math.max(16, Math.round(R.size.y * k));
+  if (R.rt.width !== w || R.rt.height !== h) R.rt.setSize(w, h);
+  camera.updateMatrixWorld(); R.cp.setFromMatrixPosition(camera.matrixWorld);
+  const y0 = waterNear.position.y; R.pp.set(R.cp.x, y0, R.cp.z);
+  R.view.subVectors(R.pp, R.cp);
+  if (R.view.dot(R.n) > -0.05) { U.uReflOn.value = 0; return; }   // at or below the surface
+  R.view.reflect(R.n).negate().add(R.pp);
+  R.rot.extractRotation(camera.matrixWorld);
+  R.look.set(0, 0, -1).applyMatrix4(R.rot).add(R.cp);
+  R.tgt.subVectors(R.pp, R.look).reflect(R.n).negate().add(R.pp);
+  const vc = R.cam; vc.position.copy(R.view); vc.up.set(0, 1, 0).applyMatrix4(R.rot).reflect(R.n); vc.lookAt(R.tgt);
+  vc.near = camera.near; vc.far = camera.far; vc.updateMatrixWorld(); vc.projectionMatrix.copy(camera.projectionMatrix); vc.matrixWorldInverse.copy(vc.matrixWorld).invert();
+  U.uReflMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(vc.projectionMatrix).multiply(vc.matrixWorldInverse)
+    .multiply(R.org.makeTranslation(U.uOrg.value.x, 0, U.uOrg.value.y));   // the water shades in metres from uOrg
+  U.uWaterY.value = y0;
+  // the oblique near plane, on the water
+  R.plane.setFromNormalAndCoplanarPoint(R.n, R.pp).applyMatrix4(vc.matrixWorldInverse);
+  R.clip.set(R.plane.normal.x, R.plane.normal.y, R.plane.normal.z, R.plane.constant);
+  const e = vc.projectionMatrix.elements;
+  R.q.set((Math.sign(R.clip.x) + e[8]) / e[0], (Math.sign(R.clip.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+  R.clip.multiplyScalar(2 / R.clip.dot(R.q));
+  e[2] = R.clip.x; e[6] = R.clip.y; e[10] = R.clip.z + 1 - 0.003; e[14] = R.clip.w;
+  vc.projectionMatrixInverse.copy(vc.projectionMatrix).invert();
+  // drawn without the water, the wake, the spray and smoke (sized for the screen, not this picture) or the names; no fresh
+  // shadow map; the exposure left to the water
+  const hide = [waterNear, waterFar];
+  if (typeof WAKE !== 'undefined' && WAKE.mesh) hide.push(WAKE.mesh);
+  if (typeof SPRAY !== 'undefined' && SPRAY.pts) hide.push(SPRAY.pts);
+  if (typeof EXH !== 'undefined') hide.push(EXH.pts);
+  if (typeof LABELS !== 'undefined') for (const L of LABELS) hide.push(L.s);
+  const was = hide.map(o => o.visible); hide.forEach(o => { o.visible = false; });
+  const exp = renderer.toneMappingExposure, au = renderer.shadowMap.autoUpdate;
+  renderer.toneMappingExposure = 1; renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(R.rt); renderer.clear(); renderer.render(scene, vc); renderer.setRenderTarget(null);
+  renderer.toneMappingExposure = exp; renderer.shadowMap.autoUpdate = au;
+  hide.forEach((o, i) => { o.visible = was[i]; });
+  U.uReflOn.value = 1;
 }

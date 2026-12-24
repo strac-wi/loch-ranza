@@ -57,6 +57,28 @@ function panelInit() {
   $('sBft').value = P.bft; $('sWdir').value = P.wpt; $('sSwH').value = P.sh; $('sSwT').value = P.st; $('sSwDir').value = P.sp; $('sLight').value = P.light;
   for (const id of ['sBft', 'sWdir', 'sSwH', 'sSwT', 'sSwDir']) $(id).onchange = seaFromPanel;
   $('sLight').onchange = () => { LIGHT.mode = $('sLight').value; seaFromPanel(); };
+  // the start screen's Light and Weather, as on the Loch Ranza's: four set weathers or your own force and point, all of
+  // them written into Sea & weather (which changes them as she goes, and what is changed there is your own from then);
+  // the set weathers bring the swell from the wind
+  {
+    const SET = { flat: [1, 9], calm: [2, 9], moderate: [4, 10], fresh: [6, 12] }, ls = (k, v) => { try { localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) { } };
+    BEAUFORT.forEach(([n], i) => $('mBft').add(new Option(`${i} · ${n}`, i))); POINTS.forEach((n, i) => $('mDir').add(new Option(n, i)));
+    let wk = 'custom', own = [+$('sBft').value, +$('sWdir').value];
+    try { wk = localStorage.getItem('clansman.wx') || 'custom'; const o = JSON.parse(localStorage.getItem('clansman.wxOwn') || 'null'); if (o) own = o; } catch (e) { }
+    if (!SET[wk] && wk !== 'custom') wk = 'custom';
+    const mark = (k) => { const r = document.querySelector(`input[name=mWx][value=${k}]`); if (r) r.checked = true; };
+    const note = () => setT($('mNote'), `${BEAUFORT[own[0]][1]} kn mean, ${POINTS[own[1]]} is ${String(Math.round(own[1] * 22.5)).padStart(3, '0')}°`);
+    const pick = (k) => { wk = k; ls('clansman.wx', k); const v = SET[k] || own;
+      $('sBft').value = v[0]; $('sWdir').value = v[1]; if (SET[k]) $('sSwH').value = 'auto'; seaFromPanel(); };
+    $('mBft').value = own[0]; $('mDir').value = own[1]; mark(wk); note();
+    document.querySelectorAll('input[name=mWx]').forEach(r => r.onchange = () => pick(r.value));
+    $('mBft').onchange = $('mDir').onchange = () => { own = [+$('mBft').value, +$('mDir').value]; ls('clansman.wxOwn', own); mark('custom'); note(); pick('custom'); };
+    for (const id of ['sBft', 'sWdir']) { const f = $(id).onchange; $(id).onchange = () => { f(); own = [+$('sBft').value, +$('sWdir').value]; ls('clansman.wxOwn', own); ls('clansman.wx', wk = 'custom');
+      $('mBft').value = own[0]; $('mDir').value = own[1]; mark('custom'); note(); }; }
+    const lr = document.querySelector(`input[name=mLight][value=${$('sLight').value}]`); if (lr) lr.checked = true;
+    document.querySelectorAll('input[name=mLight]').forEach(r => r.onchange = () => { $('sLight').value = r.value; $('sLight').onchange(); });
+    const fl = $('sLight').onchange; $('sLight').onchange = () => { fl(); const r = document.querySelector(`input[name=mLight][value=${$('sLight').value}]`); if (r) r.checked = true; };
+  }
   LIGHT.mode = P.light; seaFromPanel();
 }
 // ---------- controls ----------
@@ -416,7 +438,7 @@ const WAKE = (() => {
         #include <fog_fragment>
       }`, transparent: true, depthWrite: false, fog: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 2; scene.add(mesh);
-  return { N, pos, aw, idx, g, pts: [] };
+  return { N, pos, aw, idx, g, mesh, pts: [] };
 })();
 function wakeStep() {
   const W = WAKE, P = W.pts, t = SH.t, sp = Math.sin(SH.psi), cp = Math.cos(SH.psi), spd = Math.hypot(SH.u, SH.v);
@@ -447,7 +469,7 @@ function frame(now) {
     const span = rdt * GAME.warp, n = span > 0 ? Math.min(80, Math.ceil(span / 0.05 - 1e-9)) : 0;
     for (let i = 0; i < n; i++) { shipStep(span / n); pilotStep(span / n); portHold(); trialStep(); }   // the pilot, or her lines, hold her where they will   // made fast, her lines hold her
     shipPose(SHIP);   // posed at once, so the spray and the wake below start from where she is now
-    if (SH.slamT > (GAME.slamSeen || -99)) { GAME.slamSeen = SH.slamT; alarmJolt(SH.slamV * 0.45); if (GAME.warp <= 4) slamSound(SH.slamV); if (SH.slamV > 4.5 && (!GAME.slamTold || SH.t - GAME.slamTold > 60)) { GAME.slamTold = SH.t; uiLog(`She slammed: the bow came down at ${SH.slamV.toFixed(1)} m/s. Ease her, or take the sea at an angle.`, 'warn'); } }
+    if (SH.slamT > (GAME.slamSeen || -99)) { GAME.slamSeen = SH.slamT; alarmJolt(SH.slamV * 0.45, true); if (GAME.warp <= 4) slamSound(SH.slamV); if (SH.slamV > 4.5 && (!GAME.slamTold || SH.t - GAME.slamTold > 60)) { GAME.slamTold = SH.t; uiLog(`She slammed: the bow came down at ${SH.slamV.toFixed(1)} m/s. Ease her, or take the sea at an angle.`, 'warn'); } }
     alarmsUpdate(rdt * GAME.warp, SHIP.deck, GAME.view); doorsStep(span); portStep(span);
     wakeStep(); sprayStep(Math.min(rdt * GAME.warp, 0.1)); exhaustStep(Math.min(rdt * GAME.warp, 0.1));
   }
@@ -477,6 +499,7 @@ function frame(now) {
   GAME.cAcc = (GAME.cAcc || 0) + rdt; if (GAME.cAcc > 0.25) { GAME.cAcc = 0; chartDraw(); }
   if (SH.hit > 0.12) { alarmJolt(SH.hit / 0.12); if (!GAME.hitT || SH.t - GAME.hitT > 10) { GAME.hitT = SH.t; uiLog(`Contact with the pier at ${(SH.hit / KN).toFixed(1)} kn`, SH.hit > 0.3 ? 'warn' : ''); } } SH.hit = 0;
   if (SH.ground > 0.3 && (!GAME.gndT || SH.t - GAME.gndT > 20)) { GAME.gndT = SH.t; alarmJolt(3); uiLog('Aground! Stop her and back off the way she came.', 'warn'); }
+  if (HD) hdReflect();
   renderer.render(scene, camera);
 }
 // where she starts: stopped in Oban Bay, 250 m along the track and clear of the pier; off Oban, 700 m along the track for
@@ -515,6 +538,11 @@ function start() {
     : 'Off Oban, following the track for Craignure on the autopilot. A/D or the helm takes her off it; P puts it back.');
 }
 panelInit(); panelControls();
+// the HD page and the standard one link to each other, and each to the Loch Ranza's page of the same kind
+{ const a = $('hdLink'); a.textContent = HD ? 'Standard graphics' : 'HD graphics (beta)';
+  a.title = HD ? 'Lighter on the phone: no reflections' : 'Water that reflects the land, the ship and the sky. Needs a recent phone or a computer.';
+  a.href = location.pathname + (HD ? '' : '?hd') + location.hash;
+  const lr = document.querySelector('.shipSwitch a'); if (lr && HD) lr.href = '../hd/index.html'; }
 $('bGo').onclick = start; $('bMenu').onclick = () => { $('menu').hidden = !$('menu').hidden; };
 GAME.names = true;
 $('bGo').disabled = true; setT($('bGo'), 'Loading the world…');

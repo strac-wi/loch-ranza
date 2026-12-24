@@ -70,6 +70,9 @@ output{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
 .tidectl span{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
 .tidectl output{font-size:13px;text-align:right}
 .tidectl input[type=range]{grid-column:1/-1;margin:2px 0 6px}
+.seactl>span:nth-child(even){text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink)}
+.seactl select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--line-hi);border-radius:3px;padding:1px 3px}
+.seactl i{grid-column:1/-1;font-size:12px;color:var(--dim);font-style:normal;max-width:300px;line-height:1.3}
 .tidectl .row{grid-column:1/-1}
 .tidectl input:disabled,.tidectl button:disabled{opacity:.4}
 .chart{position:relative;background:var(--glass);border:1px solid var(--line);border-radius:6px;padding:4px}
@@ -338,9 +341,17 @@ body.rib .tlev{display:block} body.rib .tjoy{display:none} body.rib .tsteer{widt
         <button id="bWarp" title="Time compression (T)">Time ×1</button>
         <button id="bCam" title="Cycle camera (V)">View: chase</button>
         <button id="bSound" title="Mute (M)">Sound on</button>
+        <button id="bSeaWx" aria-expanded="false" aria-controls="seaMore" title="The wind and the light, changed as she goes">Sea &amp; weather</button>
         <button id="bPA" title="Play the passenger announcement (P)">Announcement</button>
         <button id="bConsole">Show console</button>
         <button id="bMore" aria-expanded="false" aria-controls="toolsMore">Settings ▾</button>
+      </div>
+      <div id="seaMore" class="tmore" hidden>
+        <div class="tidectl seactl">
+          <span>Wind</span><span><select id="gwBft" aria-label="Beaufort force"></select> from <select id="gwDir" aria-label="Wind direction"></select></span>
+          <span>Light</span><span><select id="gwLight" aria-label="Light"><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select></span>
+          <i id="gwNote"></i>
+        </div>
       </div>
       <div id="toolsMore" class="tmore" hidden>
         <div class="tools">
@@ -4193,18 +4204,21 @@ function landingImpact(e, T, va) {
 // ---------- car alarms ----------
 // Cars left locked on the car deck. Most have an alarm, and an alarm has two ways of telling that something is wrong:
 // a shock sensor, which feels a jolt through the car (a hard landing on the slip, the ramp dropping, the ship touching
-// the bottom or a pier) and gives a chirp or two for a small one, the full alarm for a big one; and, in about half of
-// them, a tilt sensor, which notes how the car lay when it was locked and goes off once it has been tipped a degree or
-// three from that: in a seaway, the roll and the pitch. (Drivers are asked to turn tilt sensors off for the crossing.
-// Not all of them do.) Each car's sensors are as touchy as its own: a few go off at the first sea, most never.
-// An alarm sounds for 25 seconds, the indicators flashing, and then sets itself again; the same car goes off three
-// times at most in a crossing before its owner, called down to the deck, switches it off.
+// the bottom or a pier) and, in a touchy one, a chirp or two for a near thing; and, in about a third of them, a tilt
+// sensor, which notes how the car lay when it was locked and goes off once it has been tipped well over from that. (Drivers are asked to turn tilt sensors off for the crossing; most do.) A tilt sensor reads a lasting
+// change of the car's lie, not the roll she swings through and back, so it is fed her attitude smoothed over several
+// seconds. Almost all shrug off a seaway: the sea sets one off only in the fiercest wind, Force 11 or 12, and then only
+// the touchy few (an old unit, or one set to its most sensitive) and the odd one more. A real knock (a hard landing on the
+// slip, the bottom, the pier) is another matter. An alarm sounds for 25 seconds, the indicators flashing, then sets itself
+// again; the same car goes off twice at most before its owner, called down to the deck, switches it off, and never more
+// than two at once.
 const ALARM_SOUNDS = ['sweep', 'whoop', 'two-tone', 'horn'];
 function carAlarmInit(car, rnd = Math.random) {
-  car.alarm = { has: rnd() < 0.85, tilt: rnd() < 0.5, tiltLim: (1.3 + rnd() * rnd() * 4.5) * DEG, shock: 0.7 + rnd() * rnd() * 2.6,
+  const touchy = rnd() < 0.12;
+  car.alarm = { has: rnd() < 0.85, touchy, tilt: rnd() < (touchy ? 0.6 : 0.3), tiltLim: (touchy ? 5 + rnd() * 3 : 12 + rnd() * 8) * DEG, shock: touchy ? 2.2 + rnd() * 0.8 : 4.5 + rnd() * 2, sea: touchy ? 1.4 + rnd() * 0.6 : 3.2 + rnd() * 1.5,
     kind: Math.floor(rnd() * ALARM_SOUNDS.length), armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null };
 }
-const CAR_A = { prev: null, v: [0, 0, 0], a: [0, 0, 0], jolt: [], ringing: 0 };
+const CAR_A = { prev: null, v: [0, 0, 0], a: [0, 0, 0], jolt: [], ringing: 0, fP: null, fR: 0 };
 // a jolt felt on the car deck, in metres a second squared at its worst: at an end (0 or 1, the cars nearest it feel the
 // most) or the whole deck (-1)
 function carJolt(g, e) { if (g > 0.25 && S && S.slots) CAR_A.jolt.push({ g, e }); }
@@ -4220,8 +4234,11 @@ function updateCarAlarms(dt) {
     for (let i = 0; i < 3; i++) { const v = (q[i] - A.prev[i]) / dt, a = (v - A.v[i]) / dt; A.v[i] += (v - A.v[i]) * k; A.a[i] += (a - A.a[i]) * k * 0.5; }
     A.prev = q.slice();
   }
+  if (A.fP === null) { A.fP = S.pitchA; A.fR = S.rollA; }
+  { const k = 1 - Math.exp(-Math.max(0, dt) / 6); A.fP += (S.pitchA - A.fP) * k; A.fR += (S.rollA - A.fR) * k; }   // her lie, smoothed: the roll averages out
+  const fierce = S.wx && S.wx.wind >= 55;   // Force 11 and 12: only then does the sea itself reach a sensor
   const jolts = A.jolt; A.jolt = []; IND_GLOW.opacity = NAV.on ? 1 : 0.45;
-  let ringing = 0;
+  let ringing = 0, live = A.ringing;
   for (const car of S.cars) {
     if (!car.alarm) carAlarmInit(car);
     const L = car.alarm, aboard = carAboard(car);
@@ -4229,20 +4246,22 @@ function updateCarAlarms(dt) {
     // locked and left a little after she is parked; it notes how she lies then
     if (!L.armT) L.armT = S.t + 20 + Math.random() * 40;
     if (S.t < L.armT) continue;
-    if (!L.ref) { L.ref = [S.pitchA, S.rollA]; car.mesh.userData.ind.material.color.setHex(IND_ON); L.blipT = S.t + 0.35; }   // the double flash of locking
+    if (!L.ref) { L.ref = [A.fP, A.fR]; car.mesh.userData.ind.material.color.setHex(IND_ON); L.blipT = S.t + 0.35; }   // the double flash of locking
     const sl = car.slot, zEnd = sl.z;   // z is fore and aft along the deck: No.1 end at -z
-    let shock = Math.abs(A.a[0] + A.a[1] * -zEnd + A.a[2] * sl.x);   // vertical acceleration where she stands
+    const sea = fierce ? Math.abs(A.a[0] + A.a[1] * -zEnd + A.a[2] * sl.x) : 0;   // her vertical acceleration where it stands: felt only in the fiercest seas
+    let shock = 0;
     for (const j of jolts) { const near = j.e < 0 ? 1 : clamp(0.45 + 0.55 * ((j.e === 0 ? -zEnd : zEnd) + 13) / 26, 0.3, 1); shock = Math.max(shock, j.g * near * (0.8 + 0.4 * Math.random())); }
-    const tilt = Math.max(Math.abs(S.pitchA - L.ref[0]), Math.abs(S.rollA - L.ref[1]));
+    const tilt = Math.max(Math.abs(A.fP - L.ref[0]), Math.abs(A.fR - L.ref[1]));
     const ring = S.t < L.until;
-    if (!ring && L.n < 3 && S.t > L.rest) {
-      const why = shock > L.shock ? 'shock' : L.tilt && tilt > L.tiltLim ? 'tilt' : null;
-      if (why) {
-        L.until = S.t + 25; L.n++; alarmStart(car, why);
+    if (!ring && L.n < 2 && S.t > L.rest) {
+      const why = shock > L.shock || sea > (L.sea || 9) ? 'shock' : L.tilt && tilt > L.tiltLim ? 'tilt' : null;
+      if (why && live >= 2) L.rest = S.t + 20 + Math.random() * 40;   // two at once at most: the crew go down to the rest
+      else if (why) {
+        L.until = S.t + 25; L.n++; live++; alarmStart(car, why);
         if (!A.toldT || S.t - A.toldT > 30) { A.toldT = S.t; log(why === 'shock' ? 'Car alarm going off on the car deck: it felt that.' : 'Car alarm going off on the car deck: she is moving about enough to set off a tilt sensor.', 'warn'); }
-      } else if (shock > L.shock * 0.55 && (!L.chirpT || S.t - L.chirpT > 4)) { L.chirpT = S.t; alarmChirp(car); }
+      } else if (L.touchy && (shock > L.shock * 0.8 || sea > L.sea * 0.85) && (!L.chirpT || S.t - L.chirpT > 15)) { L.chirpT = S.t; alarmChirp(car); }
     }
-    if (ring && S.t >= L.until - dt) { L.rest = S.t + 5; L.ref = [S.pitchA, S.rollA]; if (L.n >= 3) log('The owner of the ' + carName(car) + ' has been down and switched the alarm off.'); }
+    if (ring && S.t >= L.until - dt) { L.rest = S.t + 30; L.ref = [A.fP, A.fR]; if (L.n >= 2) log('The owner of the ' + carName(car) + ' has been down and switched the alarm off.'); }
     const on = S.t < L.until;
     if (!on && L.snd) alarmStop(L);
     const lit = on ? Math.floor(S.t * 2.6) % 2 === 0 : (L.blipT && S.t < L.blipT && Math.floor((L.blipT - S.t) * 12) % 2 === 0);
@@ -5523,6 +5542,7 @@ window.addEventListener('keydown', (ev) => {
   if (QZ.open) { quizKey(ev); return; }
   if (ev.code === 'Escape' && MAPX.open) { mapXOpen(false); return; }
   if (ev.code === 'Escape' && !$('toolsMore').hidden) { toolsMore(false); return; }
+  if (ev.code === 'Escape' && !$('seaMore').hidden) { seaWx(false); return; }
   if (!S || !$('menu').hidden) return;
   if (CONTROL_KEYS.has(ev.code)) { ev.preventDefault(); if (document.activeElement && document.activeElement.type === 'range') document.activeElement.blur(); }
   keys.add(ev.code);
@@ -5744,7 +5764,28 @@ for (const evn of ['pointerup', 'pointercancel', 'lostpointercapture']) MAPX.c.a
 $('bConsole').onclick = () => setConsole(!$('console').hidden);
 $('bConClose').onclick = () => setConsole(true);
 // Settings: the options and the occasional things, kept out of the bar
-function toolsMore(open) { $('toolsMore').hidden = !open; $('bMore').setAttribute('aria-expanded', String(open)); setT($('bMore'), open ? 'Settings ▴' : 'Settings ▾'); }
+// Sea & weather, as on the Clansman: the wind by Beaufort force and point, and the light, changed as she goes. The swell
+// in these waters comes with the wind (the Sound is sheltered from the Atlantic's), and so does the stream's strength.
+function seaWx(open) { $('seaMore').hidden = !open; $('bSeaWx').setAttribute('aria-expanded', String(open)); if (open) { toolsMore(false); seaWxSync(); } }
+function seaWxSync() {
+  if (!S || !S.wx) return; const kn = S.wx.wind; let b = 0;
+  BEAUFORT.forEach(([, k], i) => { if (Math.abs(k - kn) < Math.abs(BEAUFORT[b][1] - kn)) b = i; });
+  $('gwBft').value = b; $('gwDir').value = Math.round(S.wx.from / 22.5) % 16; $('gwLight').value = OPTS.light || 'day'; seaWxNote();
+}
+function seaWxNote() { const W = S && S.wx; if (!W) return; setT($('gwNote'), `${W.wind} kn mean from ${fmt3(W.from)}°, gusts to ${Math.round(W.wind * (1 + W.gust * 1.2))}; the stream up to ${W.cur.toFixed(1)} kn. The swell here comes with the wind.`); }
+function seaWxApply() {
+  if (!S) return; const b = +$('gwBft').value, d = +$('gwDir').value;
+  S.wx = customWeather(b, d); S.wxKey = 'custom'; S.chop = null;   // the chop is worked out again for the new wind
+  setLight($('gwLight').value); stormLight(S.wx.wind);
+  // and the start screen keeps it, as Your own at this force and point
+  $('wxBft').value = b; $('wxDir').value = d; document.querySelector('input[name=wx][value=custom]').checked = true;
+  const lr = document.querySelector(`input[name=light][value=${OPTS.light}]`); if (lr) lr.checked = true;
+  savePrefs({ wx: 'custom', bft: b, wpt: d, light: OPTS.light }); seaWxNote();
+}
+BEAUFORT.forEach(([nm], i) => $('gwBft').add(new Option(`${i} · ${nm}`, i))); POINTS.forEach((nm, i) => $('gwDir').add(new Option(nm, i)));
+for (const id of ['gwBft', 'gwDir', 'gwLight']) $(id).onchange = seaWxApply;
+$('bSeaWx').onclick = () => seaWx($('seaMore').hidden);
+function toolsMore(open) { if (open && !$('seaMore').hidden) seaWx(false); $('toolsMore').hidden = !open; $('bMore').setAttribute('aria-expanded', String(open)); setT($('bMore'), open ? 'Settings ▴' : 'Settings ▾'); }
 $('bMore').onclick = () => { toolsMore($('toolsMore').hidden); tideSync(); };
 // the tide, from Settings: where in the cycle (it runs on from there unless held) and how big, neaps to springs
 function tideSync() {
@@ -8865,7 +8906,7 @@ if (!GIGHA) {
 document.querySelector('#menu .fine').append(` Live tide: TICON-3 tidal constants for the ${TIDE_LIVE.name} gauge (Hart-Davis, Dettmering and Seitz, 2022; CC BY 4.0)${GIGHA ? '' : ', fitted to published Castle Sween predictions (WillyWeather)'}.`);
 if (HD) { document.querySelector('#menu .fine').append(' HD ground textures: Poly Haven (CC0).'); texSetLabel(); }
 // the HD page and the standard one link to each other where both are published
-$('clLink').href = (window.LR_HD ? '../' : '') + 'clansman/index.html';   // the bigger ferry's page, beside the standard one
+$('clLink').href = (window.LR_HD ? '../' : '') + 'clansman/index.html' + (HD ? '?hd' : '');   // the bigger ferry's page, beside the standard one
 if (/github\.io$/.test(location.hostname) || location.protocol === 'file:') {
   const a = $('hdLink'); a.hidden = false;
   a.textContent = HD ? 'Standard graphics' : 'HD graphics (beta)';

@@ -1,42 +1,45 @@
-// Car alarms on the car deck (each sounding its car's own horn, in bursts: no sirens), as on the Loch Ranza: a shock sensor in most, a tilt sensor in about half, each as touchy
+// Car alarms on the car deck (each sounding its car's own horn, in bursts: no sirens), as on the Loch Ranza: a shock sensor in most, a tilt sensor in about a third, each as touchy
 // as its own. A shock sensor feels a knock, not the slow rise and fall of a seaway however big (that is the tilt
 // sensor's business); set a minute after she sails (the drivers having locked up and gone up to the lounges), noting how the
-// car lay then. A slam, a heavy roll or a hard knock alongside sets the touchy ones off: 25 seconds of noise, the
-// indicators flashing, three times at most before the owner is called down to switch it off.
+// car lay then. A hard slam, a lasting heel or a heavy knock alongside sets the touchy ones off: 25 seconds of noise, the
+// indicators flashing, twice at most before the owner is called down to switch it off.
 'use strict';
 const ALARM_SOUNDS = ['sweep', 'whoop', 'two-tone', 'horn'];
-const AL = { armAt: 0, jolts: [], ringing: 0, total: 0, told: -99 }, AL_MAX = 3;
+const AL = { armAt: 0, jolts: [], ringing: 0, total: 0, told: -99, fT: 0, fP: 0 }, AL_MAX = 2;
 function alarmsInit(seed = 5) {
   const rnd = mulberry(seed);
-  // Most alarms shrug off a seaway: a tilt sensor that wants a wheel off or a jack under her (10 to 18 degrees), a shock
-  // sensor that wants a hard knock. About one car in ten has a touchy one (an old unit, or set to its most sensitive),
-  // and those are the ones heard on a rough crossing; the rest wake only to a heavy slam, a bad landing or the ground.
-  for (const c of CARS) { const touchy = rnd() < 0.1; if (c.alarm && c.alarm.snd) alarmStop(c.alarm);
-    c.alarm = { has: !c.big && !c.gone && rnd() < 0.85, touchy, tilt: rnd() < (touchy ? 0.7 : 0.4), tiltLim: (touchy ? 3 + rnd() * 3 : 10 + rnd() * 8) * DEG, shock: touchy ? 0.9 + rnd() * 0.7 : 3.4 + rnd() * 2,
+  // Almost every alarm shrugs off a seaway. A tilt sensor answers a change of the car's lie that lasts (a wheel off, a
+  // jack under it), not the roll she swings through and back, so it reads her attitude smoothed over several seconds:
+  // a lasting heel of 15 to 25 degrees for most, 7 to 10 for a touchy one. A shock sensor wants a hard knock: a heavy
+  // slam, a bad landing, the ground. About one car in twenty-five is touchy (an old unit, or set to its most sensitive),
+  // and those are what is heard, now and then, in the fiercest weather (Force 11 and 12): below that the sea sets none off.
+  for (const c of CARS) { const touchy = rnd() < 0.04; if (c.alarm && c.alarm.snd) alarmStop(c.alarm);
+    c.alarm = { has: !c.big && !c.gone && rnd() < 0.85, touchy, tilt: rnd() < (touchy ? 0.6 : 0.3), tiltLim: (touchy ? 7 + rnd() * 3 : 15 + rnd() * 10) * DEG, shock: touchy ? 1.6 + rnd() * 0.8 : 4.5 + rnd() * 2,
       kind: ALARM_SOUNDS.indexOf('horn'), hornF: 360 + rnd() * 150, hornGap: 1.15 + rnd() * 0.25, hornRate: 1.1 + rnd() * 0.8, armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null, chirpT: -99 }; }
-  AL.armAt = SH.t + 45;
+  AL.armAt = SH.t + 45; AL.fT = SH.theta; AL.fP = SH.phi;
 }
-function alarmJolt(g) { if (g > 0.25) AL.jolts.push(g); }
+function alarmJolt(g, sea) { if (g > 0.25 && (!sea || SEA.windKn >= 55)) AL.jolts.push(g); }   // the sea's knocks count only in the fiercest wind, Force 11 and 12
 function alarmsUpdate(dt, deck, listen) {
   const t = SH.t, jolts = AL.jolts; AL.jolts = []; let ringing = 0, changed = false, live = AL.ringing;
+  { const k = 1 - Math.exp(-dt / 6); AL.fT += (SH.theta - AL.fT) * k; AL.fP += (SH.phi - AL.fP) * k; }   // her attitude, smoothed: the roll she swings through and back averages out
   for (const c of CARS) {
     const L = c.alarm; if (!L || !L.has || c.gone || c.moving) { if (L && L.snd) alarmStop(L); if (L && L.lit) { L.lit = false; deck.ind.setColorAt(c.i, _alc.setHex(0x6b4a1c)); deck.ga[c.i] = 0; changed = true; } continue; }   // gone ashore, or her driver at the wheel
     if (!L.armT) L.armT = AL.armAt + Math.random() * 40;
     if (t < L.armT) continue;
-    if (!L.ref) { L.ref = [SH.theta, SH.phi]; L.blipT = t + 0.35; }
+    if (!L.ref) { L.ref = [AL.fT, AL.fP]; L.blipT = t + 0.35; }
     const xb = -c.z;   // forward of amidships: a slam is felt most at the bow
     let shock = 0;
     for (const g of jolts) shock = Math.max(shock, g * clamp(0.5 + 0.5 * (xb + 45) / 90, 0.35, 1) * (0.8 + 0.4 * Math.random()));
-    const tilt = Math.max(Math.abs(SH.theta - L.ref[0]), Math.abs(SH.phi - L.ref[1]));
+    const tilt = SEA.windKn >= 55 ? Math.max(Math.abs(AL.fT - L.ref[0]), Math.abs(AL.fP - L.ref[1])) : 0;
     const on0 = t < L.until;
-    if (!on0 && L.n < 3 && t > L.rest) {
+    if (!on0 && L.n < 2 && t > L.rest) {
       const why = shock > L.shock ? 'shock' : L.tilt && tilt > L.tiltLim ? 'tilt' : null;
       // heard, not reported: no message on the screen; and never more than a few at once (the crew go down to the rest)
-      if (why && live < AL_MAX + (why === 'shock' && shock > 3.5 ? 1 : 0)) { L.until = t + 25; L.n++; AL.total++; live++; }   // a really hard knock wakes a few more
+      if (why && live < AL_MAX + (why === 'shock' && shock > 5 ? 1 : 0)) { L.until = t + 25; L.n++; AL.total++; live++; }   // a really hard knock wakes a few more
       else if (why) L.rest = t + 20 + Math.random() * 40;
-      else if (shock > L.shock * 0.55 && t - L.chirpT > 4) { L.chirpT = t; alarmChirp(c, listen); }
+      else if (L.touchy && shock > L.shock * 0.8 && t - L.chirpT > 12) { L.chirpT = t; alarmChirp(c, listen); }
     }
-    if (on0 && t >= L.until - dt) { L.rest = t + 5; L.ref = [SH.theta, SH.phi]; }
+    if (on0 && t >= L.until - dt) { L.rest = t + 30; L.ref = [AL.fT, AL.fP]; }
     const on = t < L.until, lit = on ? Math.floor(t * 2.6) % 2 === 0 : (L.blipT && t < L.blipT && Math.floor((L.blipT - t) * 12) % 2 === 0);
     if (lit !== L.lit) { L.lit = lit; deck.ind.setColorAt(c.i, _alc.setHex(lit ? 0xffb431 : 0x6b4a1c)); deck.ga[c.i] = lit ? 1 : 0; changed = true; }
     if (on) { ringing++; if (!L.snd) alarmStart(L); } else if (L.snd) alarmStop(L);

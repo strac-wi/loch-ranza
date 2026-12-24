@@ -13,6 +13,8 @@ const $ = (id) => document.getElementById(id);
 const setT = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
 function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
+// HD (?hd in the address, as on the Loch Ranza's page): water that reflects the land, the ship and the sky
+const HD = /[?&]hd\b/i.test(location.search);
 const canvas = $('gl');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 // the picture held to about two and a half million pixels, whatever the screen (a laptop at 200% would draw five)

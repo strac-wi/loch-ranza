@@ -52,6 +52,15 @@ select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--l
 #menu h2{margin:0 0 14px;font-size:13px;letter-spacing:.2em;text-transform:uppercase;color:var(--amber)}
 #menu p{font-size:16px;line-height:1.4;margin:0 0 10px}
 #menu .starts{display:flex;flex-direction:column;gap:4px;font-size:16px;margin:6px 0 4px}#menu .starts input{accent-color:var(--amber)}
+#menu .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:12px 0}
+#menu fieldset{border:1px solid var(--line);border-radius:6px;margin:0;padding:8px 10px 10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+#menu legend{font-size:13px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);padding:0 4px}
+#menu fieldset label{display:flex;gap:8px;align-items:flex-start;font-size:16px;line-height:1.25;cursor:pointer}
+#menu fieldset label small{display:block;color:var(--dim);font-size:13px}
+#menu fieldset input{accent-color:var(--amber);margin-top:3px}
+#menu fieldset select{font:inherit;color:var(--ink);background:#1b2a31;border:1px solid var(--line-hi);border-radius:3px;padding:1px 3px;margin:2px 0}
+#menu fieldset i{font-style:normal}
+#menu .hdlink{display:inline-block;margin-left:16px;color:#7fd0e6;font-size:14px;text-decoration:underline;text-underline-offset:3px;vertical-align:middle}
 #menu .keys{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-size:15px;margin:10px 0 16px}
 kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);border-radius:3px;padding:1px 5px}
 .fine{font-size:13px!important;color:var(--dim)}
@@ -87,8 +96,24 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
   <h2>Caledonian MacBrayne · Oban</h2>
   <h1>MV Clansman: Oban to Craignure and Barra</h1>
   <p>99 m, two MaK diesels on controllable-pitch propellers, two rudders and two bow thrusters, 638 passengers and 90 cars below. Out of Oban Bay by the north entrance, past Lismore's light and Lady's Rock, across the mouth of the Sound of Mull to Craignure; or on up the Sound, out between Ardnamurchan and Coll, and across the Sea of the Hebrides to Castlebay on Barra, 76 nm and nearly five hours.</p>
-  <p>The coast, the hills, the seabed, the buildings, the piers, the buoys and their lights are the real ones, from OpenStreetMap, Copernicus and EMODnet. Set the wind by Beaufort force and the swell under <b>Sea &amp; weather</b>: the Atlantic swell is stopped by the land, and the wind sea grows with the open water to windward.</p>
+  <p>The coast, the hills, the seabed, the buildings, the piers, the buoys and their lights are the real ones, from OpenStreetMap, Copernicus and EMODnet. Pick the light and the weather below; under <b>Sea &amp; weather</b> you change them, and the swell, as she goes: the Atlantic swell is stopped by the land, and the wind sea grows with the open water to windward.</p>
   <div class="starts"><label><input type="radio" name="start" value="underway" checked> Off Oban, on the track for Craignure</label><label><input type="radio" name="start" value="castlebay"> Off Oban, on the track for Castlebay, Barra (76 nm)</label><label><input type="radio" name="start" value="barra"> The last 4 nm into Castlebay</label><label><input type="radio" name="start" value="berth"> Stopped in Oban Bay</label><label><input type="radio" name="start" value="obanEmpty"> Alongside at Oban, empty: load for Castlebay</label><label><input type="radio" name="start" value="castlebayEmpty"> Alongside at Castlebay, empty: load for Oban</label><label><input type="radio" name="start" value="alongside"> Alongside at Castlebay: cars off, cars on</label><label><input type="radio" name="start" value="trials"> Open water in the Firth of Lorn (trials)</label></div>
+  <div class="opts">
+    <fieldset>
+      <legend>Light</legend>
+      <label><input type="radio" name="mLight" value="day" checked><span>Day<small>Mid-morning.</small></span></label>
+      <label><input type="radio" name="mLight" value="dusk"><span>Dusk<small>Just after sunset. Navigation lights on, lights coming on ashore.</small></span></label>
+      <label><input type="radio" name="mLight" value="night"><span>Night<small>A bright moon. Read the ships by their lights and find the marks by their flashes.</small></span></label>
+    </fieldset>
+    <fieldset>
+      <legend>Weather</legend>
+      <label><input type="radio" name="mWx" value="flat"><span>Flat calm<small>Hardly a breath, the water like glass.</small></span></label>
+      <label><input type="radio" name="mWx" value="calm"><span>Calm<small>Light airs.</small></span></label>
+      <label><input type="radio" name="mWx" value="moderate"><span>Moderate south-westerly<small>Force 4.</small></span></label>
+      <label><input type="radio" name="mWx" value="fresh"><span>Fresh westerly<small>Force 6, a big sea out past Mull.</small></span></label>
+      <label><input type="radio" name="mWx" value="custom" checked><span>Your own<small>Force <select id="mBft" aria-label="Beaufort force"></select> from the <select id="mDir" aria-label="Wind direction"></select><br><i id="mNote"></i></small></span></label>
+    </fieldset>
+  </div>
   <div class="keys">
     <kbd>W / S</kbd><span>Both pitch levers ahead / astern (the sliders split them)</span>
     <kbd>A / D</kbd><span>Helm to port / starboard; with the autopilot on, its course</span>
@@ -103,23 +128,23 @@ kbd{font:12px var(--f-mono);background:#1b2a31;border:1px solid var(--line-hi);b
     <kbd>V · T · H · M</kbd><span>View · time · horn · sound</span>
     <kbd>Pad</kbd><span>R2 / L2 the levers, left stick the helm, L1 / R1 the thrusters, ✕ autopilot, △ view, □ horn</span>
   </div>
-  <button id="bGo" class="go">Start</button>
+  <button id="bGo" class="go">Start</button><a id="hdLink" class="hdlink" href="?hd">HD graphics (beta)</a>
   <p class="fine" style="margin-top:14px">Her particulars are CMAL's and CalMac's: 99.0 × 15.8 m, 3.22 m draught, 5,499 gt, 2 × MaK 8M32 (10,299 hp), 2 × CP propellers, 2 × Ulstein 90TV bow thrusters of 7 t, 16.5 kn. Her displacement, rudders, deck heights and lines are not published and are worked out or drawn to her general arrangement as a CalMac major unit; her handling is from published hull regressions, tuned to usual figures for a ferry of her size. Coast and land cover © OpenStreetMap contributors (ODbL); heights © DLR/Airbus, Copernicus DEM GLO-30; depths EMODnet Bathymetry DTM 2020. Not for navigation.</p>
 </div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/core.js?v=b61e47dc"></script>
-<script src="js/sea.js?v=b61e47dc"></script>
-<script src="js/clansman.js?v=b61e47dc"></script>
-<script src="js/dynamics.js?v=b61e47dc"></script>
-<script src="js/alarms.js?v=b61e47dc"></script>
-<script src="js/world.js?v=b61e47dc"></script>
-<script src="js/features.js?v=b61e47dc"></script>
-<script src="js/nav.js?v=b61e47dc"></script>
-<script src="js/spray.js?v=b61e47dc"></script>
-<script src="js/exhaust.js?v=b61e47dc"></script>
-<script src="js/port.js?v=b61e47dc"></script>
-<script src="js/castle.js?v=b61e47dc"></script>
-<script src="js/ground.js?v=b61e47dc"></script>
-<script src="js/main.js?v=b61e47dc"></script>
+<script src="js/core.js?v=257dba55"></script>
+<script src="js/sea.js?v=257dba55"></script>
+<script src="js/clansman.js?v=257dba55"></script>
+<script src="js/dynamics.js?v=257dba55"></script>
+<script src="js/alarms.js?v=257dba55"></script>
+<script src="js/world.js?v=257dba55"></script>
+<script src="js/features.js?v=257dba55"></script>
+<script src="js/nav.js?v=257dba55"></script>
+<script src="js/spray.js?v=257dba55"></script>
+<script src="js/exhaust.js?v=257dba55"></script>
+<script src="js/port.js?v=257dba55"></script>
+<script src="js/castle.js?v=257dba55"></script>
+<script src="js/ground.js?v=257dba55"></script>
+<script src="js/main.js?v=257dba55"></script>
 </body>
 </html>
