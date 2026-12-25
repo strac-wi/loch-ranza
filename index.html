@@ -4216,7 +4216,7 @@ const ALARM_SOUNDS = ['sweep', 'whoop', 'two-tone', 'horn'];
 function carAlarmInit(car, rnd = Math.random) {
   const touchy = rnd() < 0.12;
   car.alarm = { has: rnd() < 0.85, touchy, tilt: rnd() < (touchy ? 0.6 : 0.3), tiltLim: (touchy ? 5 + rnd() * 3 : 12 + rnd() * 8) * DEG, shock: touchy ? 2.2 + rnd() * 0.8 : 4.5 + rnd() * 2, sea: touchy ? 1.4 + rnd() * 0.6 : 3.2 + rnd() * 1.5,
-    kind: Math.floor(rnd() * ALARM_SOUNDS.length), armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null };
+    kind: ALARM_SOUNDS.indexOf('horn'), hornF: 360 + rnd() * 150, hornGap: 1.15 + rnd() * 0.25, hornRate: 1.1 + rnd() * 0.8, armT: 0, ref: null, until: -99, n: 0, rest: -99, snd: null };
 }
 const CAR_A = { prev: null, v: [0, 0, 0], a: [0, 0, 0], jolt: [], ringing: 0, fP: null, fR: 0 };
 // a jolt felt on the car deck, in metres a second squared at its worst: at an end (0 or 1, the cars nearest it feel the
@@ -4272,8 +4272,9 @@ function updateCarAlarms(dt) {
   A.ringing = ringing;
 }
 function carName(car) { return car.mesh.userData.van ? 'van' : 'car'; }
-// the sounds, made in the browser: a rising and falling siren, a whoop, a two-tone and the car's own horn
-function alarmVoice(kind) {
+// the sounds, made in the browser: each alarm sounds its car's own horn, in bursts, at its own pitch and pace (the sirens
+// are kept below but no car is given one)
+function alarmVoice(kind, L = {}) {
   const ctx = AU.ctx, o = ctx.createOscillator(), lfo = ctx.createOscillator(), dep = ctx.createGain(), gate = ctx.createGain(), out = ctx.createGain(), lp = ctx.createBiquadFilter(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
   lp.type = 'lowpass'; lp.frequency.value = 6000; out.gain.value = 0;
   const extra = [];
@@ -4281,8 +4282,8 @@ function alarmVoice(kind) {
   else if (kind === 'whoop') { o.type = 'sawtooth'; o.frequency.value = 1000; lfo.type = 'sawtooth'; lfo.frequency.value = 1.6; dep.gain.value = 500; gate.gain.value = 1; }
   else if (kind === 'two-tone') { o.type = 'square'; o.frequency.value = 1100; lfo.type = 'square'; lfo.frequency.value = 2.2; dep.gain.value = 170; gate.gain.value = 1; }
   else {   // the horn: two flat reeds a third apart, sounded on and off
-    o.type = 'sawtooth'; o.frequency.value = 405; const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 505; o2.connect(gate); o2.start(); extra.push(o2);
-    lfo.type = 'square'; lfo.frequency.value = 1.4; dep.gain.value = 0; gate.gain.value = 0.5; const g2 = ctx.createGain(); g2.gain.value = 0.5; lfo.connect(g2); g2.connect(gate.gain); extra.push(g2); lp.frequency.value = 2400;
+    const f = L.hornF || 405; o.type = 'sawtooth'; o.frequency.value = f; const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = f * (L.hornGap || 1.25); o2.connect(gate); o2.start(); extra.push(o2);
+    lfo.type = 'square'; lfo.frequency.value = L.hornRate || 1.4; dep.gain.value = 0; gate.gain.value = 0.5; const g2 = ctx.createGain(); g2.gain.value = 0.5; lfo.connect(g2); g2.connect(gate.gain); extra.push(g2); lp.frequency.value = 2400;
   }
   lfo.connect(dep); dep.connect(o.frequency); o.connect(gate); gate.connect(lp); lp.connect(out);
   if (pan) { out.connect(pan); pan.connect(AU.master); } else out.connect(AU.master);
@@ -4291,20 +4292,21 @@ function alarmVoice(kind) {
 }
 function alarmStart(car, why) {
   const L = car.alarm; if (!AU.ctx || L.snd) return;
-  try { L.snd = alarmVoice(ALARM_SOUNDS[L.kind]); } catch (e) { L.snd = null; }
+  try { L.snd = alarmVoice(ALARM_SOUNDS[L.kind], L); } catch (e) { L.snd = null; }
 }
 function alarmStop(L) {
   const v = L.snd; L.snd = null; if (!v) return;
   const t = AU.ctx.currentTime; v.out.gain.setTargetAtTime(0, t, 0.05);
   setTimeout(() => { try { v.o.stop(); v.lfo.stop(); v.extra.forEach(x => x.stop && x.stop()); v.out.disconnect(); } catch (e) { } }, 400);
 }
-// a shock sensor's warning: two short chirps
+// a shock sensor's warning: two short toots of the car's horn
 function alarmChirp(car) {
   if (!AU.ctx || !AU.on) return;
-  const ctx = AU.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 2300;
-  const k = alarmLevel(car) * 0.5;
-  g.gain.value = 0; for (const t0 of [0.01, 0.17]) { g.gain.setValueAtTime(k, t + t0); g.gain.setValueAtTime(0, t + t0 + 0.07); }
-  o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + 0.35);
+  const ctx = AU.ctx, t = ctx.currentTime, L = car.alarm || {}, f = L.hornF || 405, g = ctx.createGain(), lp = ctx.createBiquadFilter(), k = alarmLevel(car) * 0.5;
+  lp.type = 'lowpass'; lp.frequency.value = 2400; g.gain.value = 0;
+  for (const t0 of [0.01, 0.22]) { g.gain.setValueAtTime(k, t + t0); g.gain.setValueAtTime(0, t + t0 + 0.1); }
+  for (const fr of [f, f * (L.hornGap || 1.25)]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(lp); o.start(t); o.stop(t + 0.4); }
+  lp.connect(g); g.connect(AU.master);
 }
 // how loud a car's alarm is from where you are: from the wheelhouse, through steel and glass; on deck or close
 // alongside, by distance; from out on the water, faintly

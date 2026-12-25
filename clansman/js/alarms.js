@@ -75,9 +75,12 @@ function alarmStop(L) { const v = L.snd; L.snd = null; if (!v) return; v.out.gai
   setTimeout(() => { try { v.o.stop(); v.lfo.stop(); v.extra.forEach(x => x.stop && x.stop()); v.out.disconnect(); } catch (e) { } }, 400); }
 function alarmChirp(c, listen) {
   const k = alarmLevel(c, listen) * 0.5; if (!(k > 0.001)) return;
-  const ctx = AU.ctx, t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'square'; o.frequency.value = 2300; g.gain.value = 0;
-  for (const t0 of [0.01, 0.17]) { g.gain.setValueAtTime(k, t + t0); g.gain.setValueAtTime(0, t + t0 + 0.07); }
-  o.connect(g); g.connect(AU.master); o.start(t); o.stop(t + 0.35);
+  // two short toots of the car's own horn
+  const ctx = AU.ctx, t = ctx.currentTime, L = c.alarm || {}, f = L.hornF || 405, g = ctx.createGain(), lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = listen === 'carDeck' ? 2400 : 700; g.gain.value = 0;
+  for (const t0 of [0.01, 0.22]) { g.gain.setValueAtTime(k, t + t0); g.gain.setValueAtTime(0, t + t0 + 0.1); }
+  for (const fr of [f, f * (L.hornGap || 1.25)]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(lp); o.start(t); o.stop(t + 0.4); }
+  lp.connect(g); g.connect(AU.master);
 }
 function alarmPlace(c, L, listen) {
   const v = L.snd, t = AU.ctx.currentTime; v.out.gain.setTargetAtTime(alarmLevel(c, listen), t, 0.1);
